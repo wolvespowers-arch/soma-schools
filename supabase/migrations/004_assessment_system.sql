@@ -209,5 +209,117 @@ ON public.assessments,
    public.assessment_marks
 TO authenticated;
 
+-- 9. DATA INTEGRITY VALIDATION
+
+CREATE OR REPLACE FUNCTION public.validate_assessment_relationships()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.academic_terms t
+    WHERE t.id = NEW.term_id
+      AND t.school_id = NEW.school_id
+      AND t.academic_year_id = NEW.academic_year_id
+  ) THEN
+    RAISE EXCEPTION
+      'The selected term does not belong to this academic year.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_assessment_relationships
+BEFORE INSERT OR UPDATE ON public.assessments
+FOR EACH ROW
+EXECUTE FUNCTION public.validate_assessment_relationships();
+
+
+CREATE OR REPLACE FUNCTION public.validate_assessment_subject_class()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.assessments a
+    JOIN public.class_subjects cs
+      ON cs.class_id = a.class_id
+     AND cs.school_id = a.school_id
+    WHERE a.id = NEW.assessment_id
+      AND a.school_id = NEW.school_id
+      AND cs.id = NEW.class_subject_id
+  ) THEN
+    RAISE EXCEPTION
+      'The subject must belong to the assessment class.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_assessment_subject_class
+BEFORE INSERT OR UPDATE ON public.assessment_subjects
+FOR EACH ROW
+EXECUTE FUNCTION public.validate_assessment_subject_class();
+
+
+CREATE OR REPLACE FUNCTION public.validate_assessment_student_class()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  expected_max numeric(8,2);
+BEGIN
+  SELECT s.max_score
+  INTO expected_max
+  FROM public.assessment_subjects s
+  WHERE s.id = NEW.assessment_subject_id
+    AND s.school_id = NEW.school_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Assessment subject not found.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.assessment_subjects s
+    JOIN public.assessments a
+      ON a.id = s.assessment_id
+     AND a.school_id = s.school_id
+    JOIN public.students st
+      ON st.school_id = a.school_id
+     AND st.class_id = a.class_id
+    WHERE s.id = NEW.assessment_subject_id
+      AND s.school_id = NEW.school_id
+      AND st.id = NEW.student_id
+  ) THEN
+    RAISE EXCEPTION
+      'The student must belong to the assessment class.';
+  END IF;
+
+  IF NEW.mark_status = 'marked'
+     AND NEW.score > expected_max THEN
+    RAISE EXCEPTION
+      'The score cannot exceed the assessment maximum score.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_assessment_student_class
+BEFORE INSERT OR UPDATE ON public.assessment_marks
+FOR EACH ROW
+EXECUTE FUNCTION public.validate_assessment_student_class();
+
 COMMIT;
   
