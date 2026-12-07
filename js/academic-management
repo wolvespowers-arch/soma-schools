@@ -1,0 +1,340 @@
+
+import { supabase, isSupabaseReady } from "./supabase.js";
+
+function validateDates(startDate, endDate) {
+  if (!startDate || !endDate) {
+    throw new Error("Both start and end dates are required.");
+  }
+
+  if (startDate > endDate) {
+    throw new Error("The end date cannot be before the start date.");
+  }
+}
+
+function validateConnection() {
+  if (!isSupabaseReady()) {
+    throw new Error("Supabase is not configured.");
+  }
+}
+
+/**
+ * Get academic years belonging to a school.
+ */
+export async function getAcademicYears(schoolId) {
+  validateConnection();
+
+  if (!schoolId) {
+    throw new Error("School ID is required.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_years")
+    .select("*")
+    .eq("school_id", schoolId)
+    .order("start_date", { ascending: false });
+
+  if (error) throw error;
+
+  return data || [];
+}
+
+/**
+ * Create an academic year.
+ */
+export async function createAcademicYear({
+  schoolId,
+  name,
+  startDate,
+  endDate
+}) {
+  validateConnection();
+
+  const yearName = String(name || "").trim();
+
+  if (!schoolId) {
+    throw new Error("School ID is required.");
+  }
+
+  if (!yearName) {
+    throw new Error("Academic year name is required.");
+  }
+
+  validateDates(startDate, endDate);
+
+  const { data, error } = await supabase
+    .from("academic_years")
+    .insert({
+      school_id: schoolId,
+      name: yearName,
+      start_date: startDate,
+      end_date: endDate,
+      status: "planned"
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
+
+/**
+ * Update an academic year.
+ */
+export async function updateAcademicYear(yearId, updates) {
+  validateConnection();
+
+  if (!yearId) {
+    throw new Error("Academic year ID is required.");
+  }
+
+  const payload = {};
+
+  if (updates.name !== undefined) {
+    payload.name = String(updates.name).trim();
+
+    if (!payload.name) {
+      throw new Error("Academic year name cannot be empty.");
+    }
+  }
+
+  if (updates.startDate !== undefined) {
+    payload.start_date = updates.startDate;
+  }
+
+  if (updates.endDate !== undefined) {
+    payload.end_date = updates.endDate;
+  }
+
+  if (
+    payload.start_date !== undefined ||
+    payload.end_date !== undefined
+  ) {
+    const { data: existing, error: fetchError } = await supabase
+      .from("academic_years")
+      .select("start_date, end_date")
+      .eq("id", yearId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    validateDates(
+      payload.start_date || existing.start_date,
+      payload.end_date || existing.end_date
+    );
+  }
+
+  if (!Object.keys(payload).length) {
+    throw new Error("No changes were provided.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_years")
+    .update(payload)
+    .eq("id", yearId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
+
+/**
+ * Change academic year status.
+ */
+export async function updateAcademicYearStatus(yearId, status) {
+  validateConnection();
+
+  const allowedStatuses = [
+    "planned",
+    "active",
+    "completed",
+    "archived"
+  ];
+
+  if (!allowedStatuses.includes(status)) {
+    throw new Error("Invalid academic year status.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_years")
+    .update({ status })
+    .eq("id", yearId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
+
+/**
+ * Get terms belonging to an academic year.
+ */
+export async function getAcademicTerms(academicYearId) {
+  validateConnection();
+
+  if (!academicYearId) {
+    throw new Error("Academic year ID is required.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_terms")
+    .select("*")
+    .eq("academic_year_id", academicYearId)
+    .order("term_number", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+}
+
+/**
+ * Create an academic term.
+ */
+export async function createAcademicTerm({
+  schoolId,
+  academicYearId,
+  name,
+  termNumber,
+  startDate,
+  endDate
+}) {
+  validateConnection();
+
+  if (!schoolId || !academicYearId) {
+    throw new Error("School and academic year are required.");
+  }
+
+  const termName = String(name || "").trim();
+
+  if (!termName) {
+    throw new Error("Term name is required.");
+  }
+
+  if (![1, 2, 3].includes(Number(termNumber))) {
+    throw new Error("Term number must be 1, 2 or 3.");
+  }
+
+  validateDates(startDate, endDate);
+
+  const { data, error } = await supabase
+    .from("academic_terms")
+    .insert({
+      school_id: schoolId,
+      academic_year_id: academicYearId,
+      name: termName,
+      term_number: Number(termNumber),
+      start_date: startDate,
+      end_date: endDate,
+      status: "planned"
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
+
+/**
+ * Update term details.
+ */
+export async function updateAcademicTerm(termId, updates) {
+  validateConnection();
+
+  if (!termId) {
+    throw new Error("Academic term ID is required.");
+  }
+
+  const payload = {};
+
+  if (updates.name !== undefined) {
+    payload.name = String(updates.name).trim();
+
+    if (!payload.name) {
+      throw new Error("Term name cannot be empty.");
+    }
+  }
+
+  if (updates.startDate !== undefined) {
+    payload.start_date = updates.startDate;
+  }
+
+  if (updates.endDate !== undefined) {
+    payload.end_date = updates.endDate;
+  }
+
+  if (updates.termNumber !== undefined) {
+    const number = Number(updates.termNumber);
+
+    if (![1, 2, 3].includes(number)) {
+      throw new Error("Term number must be 1, 2 or 3.");
+    }
+
+    payload.term_number = number;
+  }
+
+  if (
+    payload.start_date !== undefined ||
+    payload.end_date !== undefined
+  ) {
+    const { data: existing, error: fetchError } = await supabase
+      .from("academic_terms")
+      .select("start_date, end_date")
+      .eq("id", termId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    validateDates(
+      payload.start_date || existing.start_date,
+      payload.end_date || existing.end_date
+    );
+  }
+
+  if (!Object.keys(payload).length) {
+    throw new Error("No changes were provided.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_terms")
+    .update(payload)
+    .eq("id", termId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
+
+/**
+ * Change academic term status.
+ */
+export async function updateAcademicTermStatus(termId, status) {
+  validateConnection();
+
+  const allowedStatuses = [
+    "planned",
+    "active",
+    "completed",
+    "archived"
+  ];
+
+  if (!allowedStatuses.includes(status)) {
+    throw new Error("Invalid academic term status.");
+  }
+
+  const { data, error } = await supabase
+    .from("academic_terms")
+    .update({ status })
+    .eq("id", termId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
+}
