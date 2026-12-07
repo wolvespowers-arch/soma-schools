@@ -1,7 +1,7 @@
 
 export const SUPABASE_CONFIG = {
-  url: "YOUR_SUPABASE_PROJECT_URL",
-  key: "YOUR_SUPABASE_PUBLISHABLE_KEY"
+  url: "https://frwotbumbbpwqogrolhh.supabase.co/rest/v1/",
+  key: "sb_publishable_W827UkgAEIg_lbVso_eLXg_UKnP_m4e"
 };
 
 export const APP_CONFIG = {
