@@ -1,6 +1,6 @@
 
 export const SUPABASE_CONFIG = {
-  url: "https://frwotbumbbpwqogrolhh.supabase.co/rest/v1/",
+  url: "https://frwotbumbbpwqogrolhh.supabase.co",
   key: "sb_publishable_W827UkgAEIg_lbVso_eLXg_UKnP_m4e"
 };
 
