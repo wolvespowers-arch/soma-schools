@@ -6,7 +6,7 @@ import {
   listenToAuthChanges
 } from "./auth.js";
 
-import { isSupabaseReady } from "./supabase.js";
+import { supabase, isSupabaseReady } from "./supabase.js";
 import { createSchool } from "./schools.js";
 
 import {
@@ -634,6 +634,7 @@ async function renderApp(session) {
   }
 }
 
+
 async function initApp() {
   renderLoading();
   loadAcademicStyles();
@@ -647,19 +648,25 @@ async function initApp() {
   }
 
   try {
+    // First, check whether a session already exists.
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) throw error;
+
+    await renderApp(data.session);
+
+    // Then listen for future sign-ins and sign-outs.
     listenToAuthChanges((event, session) => {
-      // Let Supabase finish its authentication event first.
       setTimeout(() => {
         renderApp(session);
       }, 0);
     });
+
   } catch (error) {
+    console.error("Soma Schools startup error:", error);
     renderAuth("login");
     showToast(
-      error.message || "Application initialization failed."
+      error.message || "Could not initialize Soma Schools."
     );
   }
 }
-
-initApp();
-                                                          
