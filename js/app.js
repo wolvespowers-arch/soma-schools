@@ -624,6 +624,7 @@ async function renderApp(session) {
   }
 }
 
+
 async function initApp() {
   renderLoading();
   loadAcademicStyles();
@@ -638,7 +639,10 @@ async function initApp() {
 
   try {
     listenToAuthChanges((event, session) => {
-      renderApp(session);
+      // Let Supabase finish its authentication event first.
+      setTimeout(() => {
+        renderApp(session);
+      }, 0);
     });
   } catch (error) {
     renderAuth("login");
@@ -649,4 +653,3 @@ async function initApp() {
 }
 
 initApp();
-    
