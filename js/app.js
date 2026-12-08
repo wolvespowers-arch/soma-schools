@@ -445,7 +445,7 @@ function renderWorkspaceCards(workspaces = []) {
   if (!workspaces.length) {
     return `
       <div class="empty-state">
-        <div class="empty-state-icon">🏫</div>
+        <div class="empty-state-icon">S</div>
         <h3>No school workspace yet</h3>
         <p>Create your school's workspace to get started with Soma Schools.</p>
       </div>
@@ -454,21 +454,27 @@ function renderWorkspaceCards(workspaces = []) {
 
   return workspaces.map((membership) => {
     const school = membership.schools || {};
+    const schoolName = school.name || "Unnamed school";
+    const initial = schoolName.trim().charAt(0).toUpperCase() || "S";
 
     return `
       <article class="workspace-card">
         <div class="workspace-card-top">
-          <div class="icon-container">🏫</div>
+          <div class="workspace-school-mark">
+            ${escapeHTML(initial)}
+          </div>
+
           <span class="status-badge">
             ${escapeHTML(membership.role || "Member")}
           </span>
         </div>
 
-        <h3>${escapeHTML(school.name || "Unnamed school")}</h3>
-
-        <p class="text-muted">
-          ${escapeHTML(school.country || "Uganda")}
-        </p>
+        <div class="workspace-card-details">
+          <h3>${escapeHTML(schoolName)}</h3>
+          <p class="text-muted">
+            ${escapeHTML(school.country || "Uganda")}
+          </p>
+        </div>
 
         <button
           class="btn btn-primary workspace-open"
@@ -495,24 +501,32 @@ async function renderDashboard(session, version) {
   renderLoading("Loading your school workspaces...");
 
   try {
-    // FIX: timeout added
     const workspaces = await withTimeout(getSchoolWorkspaces());
 
-    // FIX: stale-render check now happens right after the slow request
     if (version !== undefined && version !== renderingVersion) return;
 
     app.innerHTML = `
       <main class="dashboard-page">
+
         <header class="dashboard-header">
           <div class="brand">
-            <img src="/assets/logo.svg" alt="Soma Schools" class="brand-logo">
-            <div>
+            <img
+              src="/assets/logo.svg"
+              alt="Soma Schools"
+              class="brand-logo"
+            >
+
+            <div class="brand-text">
               <h2>Soma Schools</h2>
               <p>Smarter Assessments. Better Learning.</p>
             </div>
           </div>
 
-          <button id="logoutButton" class="btn btn-outline" type="button">
+          <button
+            id="logoutButton"
+            class="btn btn-outline"
+            type="button"
+          >
             Sign out
           </button>
         </header>
@@ -529,7 +543,9 @@ async function renderDashboard(session, version) {
           <div class="section-heading">
             <div>
               <h2>Your school workspaces</h2>
-              <p class="text-muted">Choose a school to continue.</p>
+              <p class="text-muted">
+                Choose a school to continue.
+              </p>
             </div>
           </div>
 
@@ -539,27 +555,49 @@ async function renderDashboard(session, version) {
         </section>
 
         <section class="create-school-section">
-          <h2>Create a school workspace</h2>
-          <p class="text-muted">Set up a workspace for your school.</p>
+          <div class="create-school-card">
 
-          <form id="createSchoolForm" class="school-create-form">
-            <label for="schoolName">School name</label>
-            <input
-              id="schoolName"
-              name="schoolName"
-              type="text"
-              placeholder="Enter your school's name"
-              required
-            >
-            <button class="btn btn-primary" type="submit">
-              Create school
-            </button>
-          </form>
+            <div class="create-school-heading">
+              <div class="create-school-mark">+</div>
+
+              <div>
+                <h2>Create a school workspace</h2>
+                <p class="text-muted">
+                  Set up a workspace for your school.
+                </p>
+              </div>
+            </div>
+
+            <form id="createSchoolForm" class="school-create-form">
+
+              <div class="form-field">
+                <label for="schoolName">School name</label>
+
+                <input
+                  id="schoolName"
+                  name="schoolName"
+                  type="text"
+                  placeholder="Enter your school's name"
+                  autocomplete="organization"
+                  required
+                >
+              </div>
+
+              <button
+                class="btn btn-primary"
+                type="submit"
+              >
+                Create school workspace
+              </button>
+
+            </form>
+          </div>
         </section>
 
         <footer class="dashboard-footer">
           <p>Soma Schools · Powered by Soma AI</p>
         </footer>
+
       </main>
     `;
 
@@ -590,6 +628,195 @@ async function renderDashboard(session, version) {
     );
   }
 }
+
+
+function renderWorkspaceCards(workspaces = []) {
+  if (!workspaces.length) {
+    return `
+      <div class="empty-state">
+        <div class="empty-state-icon">S</div>
+        <h3>No school workspace yet</h3>
+        <p>Create your school's workspace to get started with Soma Schools.</p>
+      </div>
+    `;
+  }
+
+  return workspaces.map((membership) => {
+    const school = membership.schools || {};
+    const schoolName = school.name || "Unnamed school";
+    const initial = schoolName.trim().charAt(0).toUpperCase() || "S";
+
+    return `
+      <article class="workspace-card">
+        <div class="workspace-card-top">
+          <div class="workspace-school-mark">
+            ${escapeHTML(initial)}
+          </div>
+
+          <span class="status-badge">
+            ${escapeHTML(membership.role || "Member")}
+          </span>
+        </div>
+
+        <div class="workspace-card-details">
+          <h3>${escapeHTML(schoolName)}</h3>
+          <p class="text-muted">
+            ${escapeHTML(school.country || "Uganda")}
+          </p>
+        </div>
+
+        <button
+          class="btn btn-primary workspace-open"
+          data-school-id="${escapeHTML(school.id || "")}"
+          type="button"
+        >
+          Open workspace
+        </button>
+      </article>
+    `;
+  }).join("");
+}
+
+async function renderDashboard(session, version) {
+  currentSession = session;
+
+  const user = session?.user;
+
+  if (!user) {
+    renderAuth("login");
+    return;
+  }
+
+  renderLoading("Loading your school workspaces...");
+
+  try {
+    const workspaces = await withTimeout(getSchoolWorkspaces());
+
+    if (version !== undefined && version !== renderingVersion) return;
+
+    app.innerHTML = `
+      <main class="dashboard-page">
+
+        <header class="dashboard-header">
+          <div class="brand">
+            <img
+              src="/assets/logo.svg"
+              alt="Soma Schools"
+              class="brand-logo"
+            >
+
+            <div class="brand-text">
+              <h2>Soma Schools</h2>
+              <p>Smarter Assessments. Better Learning.</p>
+            </div>
+          </div>
+
+          <button
+            id="logoutButton"
+            class="btn btn-outline"
+            type="button"
+          >
+            Sign out
+          </button>
+        </header>
+
+        <section class="welcome-section">
+          <p class="eyebrow">YOUR SCHOOL PORTAL</p>
+          <h1>Welcome to Soma Schools</h1>
+          <p class="text-muted">
+            Manage your school, assessments and learning records.
+          </p>
+        </section>
+
+        <section class="dashboard-section">
+          <div class="section-heading">
+            <div>
+              <h2>Your school workspaces</h2>
+              <p class="text-muted">
+                Choose a school to continue.
+              </p>
+            </div>
+          </div>
+
+          <div class="workspace-grid">
+            ${renderWorkspaceCards(workspaces)}
+          </div>
+        </section>
+
+        <section class="create-school-section">
+          <div class="create-school-card">
+
+            <div class="create-school-heading">
+              <div class="create-school-mark">+</div>
+
+              <div>
+                <h2>Create a school workspace</h2>
+                <p class="text-muted">
+                  Set up a workspace for your school.
+                </p>
+              </div>
+            </div>
+
+            <form id="createSchoolForm" class="school-create-form">
+
+              <div class="form-field">
+                <label for="schoolName">School name</label>
+
+                <input
+                  id="schoolName"
+                  name="schoolName"
+                  type="text"
+                  placeholder="Enter your school's name"
+                  autocomplete="organization"
+                  required
+                >
+              </div>
+
+              <button
+                class="btn btn-primary"
+                type="submit"
+              >
+                Create school workspace
+              </button>
+
+            </form>
+          </div>
+        </section>
+
+        <footer class="dashboard-footer">
+          <p>Soma Schools · Powered by Soma AI</p>
+        </footer>
+
+      </main>
+    `;
+
+    hideLoadingScreen();
+
+    document.querySelector("#logoutButton")
+      ?.addEventListener("click", handleLogout);
+
+    document.querySelector("#createSchoolForm")
+      ?.addEventListener("submit", handleCreateSchool);
+
+    document.querySelectorAll(".workspace-open")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          handleOpenWorkspace(button.dataset.schoolId);
+        });
+      });
+
+  } catch (error) {
+    console.error("Dashboard error:", error);
+
+    renderErrorScreen(
+      "Could not load your school workspaces",
+      error.message || "Please try again.",
+      "retryDashboard",
+      "Try again",
+      () => renderDashboard(currentSession)
+    );
+  }
+               }
 
 async function handleLogout() {
   try {
