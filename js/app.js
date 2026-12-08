@@ -396,7 +396,13 @@ function renderWorkspaceCards(workspaces = []) {
     `;
   }).join("");
 }
+function hideLoadingScreen() {
+  const loading = document.getElementById("app-loading");
 
+  if (loading) {
+    loading.style.display = "none";
+  }
+}
 async function renderDashboard(session) {
   currentSession = session;
 
@@ -478,7 +484,7 @@ async function renderDashboard(session) {
 
     document.querySelector("#logoutButton")
       ?.addEventListener("click", handleLogout);
-
+         hideLoadingScreen();
     document.querySelector("#createSchoolForm")
       ?.addEventListener("submit", handleCreateSchool);
 
@@ -503,7 +509,7 @@ async function renderDashboard(session) {
         </section>
       </main>
     `;
-
+         hideLoadingScreen();
     document.querySelector("#retryDashboard")
       ?.addEventListener("click", () => renderDashboard(currentSession));
   }
