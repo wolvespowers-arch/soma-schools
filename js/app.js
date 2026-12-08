@@ -1,12 +1,23 @@
+
+/* =========================================
+   SOMA SCHOOLS
+   MAIN APPLICATION CONTROLLER
+   File: js/app.js
+========================================= */
+
 import {
-  registerUser,
-  loginUser,
-  logoutUser,
-  sendPasswordReset,
+  register,
+  login,
+  logout,
+  resetPassword,
   listenToAuthChanges
 } from "./auth.js";
 
-import { supabase, isSupabaseReady } from "./supabase.js";
+import {
+  supabase,
+  isSupabaseReady
+} from "./supabase.js";
+
 import { createSchool } from "./schools.js";
 
 import {
@@ -18,23 +29,63 @@ import {
   renderAcademicManagement
 } from "./academic-ui.js";
 
-const app = document.getElementById("app");
-const toastContainer = document.getElementById("toast-container");
+
+/* =========================================
+   APPLICATION STATE
+========================================= */
+
+const app =
+  document.getElementById("app-content") ||
+  document.getElementById("app");
+
+let toastContainer =
+  document.getElementById("toast-container");
 
 let currentMode = "login";
 let currentSession = null;
 let renderingVersion = 0;
+let authSubscription = null;
+
+
+/* =========================================
+   INITIAL SETUP
+========================================= */
+
+function ensureToastContainer() {
+  if (toastContainer) return;
+
+  toastContainer = document.createElement("div");
+  toastContainer.id = "toast-container";
+
+  Object.assign(toastContainer.style, {
+    position: "fixed",
+    top: "18px",
+    right: "16px",
+    zIndex: "9999",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    maxWidth: "min(360px, calc(100vw - 32px))"
+  });
+
+  document.body.appendChild(toastContainer);
+}
+
 
 function loadAcademicStyles() {
-  if (document.getElementById("academic-styles")) return;
+  if (document.getElementById("academic-styles")) {
+    return;
+  }
 
   const link = document.createElement("link");
+
   link.id = "academic-styles";
   link.rel = "stylesheet";
   link.href = "css/academic.css";
 
   document.head.appendChild(link);
 }
+
 
 function escapeHTML(value = "") {
   return String(value).replace(/[&<>"']/g, char => ({
@@ -46,26 +97,82 @@ function escapeHTML(value = "") {
   })[char]);
 }
 
-function showToast(message) {
-  const toast = document.createElement("div");
-  toast.className = "toast";
-  toast.textContent = message;
 
-  if (toastContainer) {
-    toastContainer.appendChild(toast);
-    setTimeout(() => toast.remove(), 4000);
-  }
+/* =========================================
+   NOTIFICATIONS
+========================================= */
+
+function showToast(message, type = "info") {
+  ensureToastContainer();
+
+  const toast = document.createElement("div");
+
+  const backgrounds = {
+    success: "#F0FDF4",
+    error: "#FEF2F2",
+    info: "#EFF6FF"
+  };
+
+  const colors = {
+    success: "#166534",
+    error: "#991B1B",
+    info: "#1D4ED8"
+  };
+
+  toast.textContent = String(message);
+
+  Object.assign(toast.style, {
+    padding: "13px 16px",
+    borderRadius: "13px",
+    background: backgrounds[type] || backgrounds.info,
+    color: colors[type] || colors.info,
+    border: "1px solid rgba(148,163,184,.2)",
+    boxShadow: "0 8px 24px rgba(15,23,42,.09)",
+    fontSize: "13px",
+    fontWeight: "600",
+    lineHeight: "1.5"
+  });
+
+  toastContainer.appendChild(toast);
+
+  setTimeout(() => toast.remove(), 4000);
 }
 
-function renderLoading() {
+
+/* =========================================
+   LOADING SCREEN
+========================================= */
+
+function renderLoading(message = "Preparing your school workspace...") {
+  if (!app) return;
+
   app.innerHTML = `
-    <div class="app-loading">
-      <div class="loading-logo">S</div>
-      <h2>Soma Schools</h2>
-      <p>Preparing your school workspace...</p>
-    </div>
+    <main class="app-loading">
+      <div class="loading-brand">
+        <img
+          src="assets/logo.svg"
+          class="loading-logo"
+          alt="Soma Schools logo"
+        >
+
+        <div class="loading-brand-text">
+          Soma Schools
+        </div>
+      </div>
+
+      <div class="loading-indicator"></div>
+
+      <p class="loading-message">
+        ${escapeHTML(message)}
+      </p>
+    </main>
   `;
 }
+
+
+/* =========================================
+   AUTHENTICATION SCREEN
+========================================= */
 
 function renderAuth(mode = "login") {
   currentMode = mode;
@@ -74,62 +181,88 @@ function renderAuth(mode = "login") {
 
   app.innerHTML = `
     <main class="auth-page">
+
       <section class="auth-brand">
-        <div class="loading-logo">S</div>
+
+        <img
+          src="assets/logo.svg"
+          class="loading-logo"
+          alt="Soma Schools"
+        >
+
         <h1>Soma Schools</h1>
+
         <p>Smarter Assessments. Better Learning.</p>
 
         <div class="auth-message">
           <h2>Better school management starts here.</h2>
+
           <p>
             Manage assessments, understand performance
             and support better learning.
           </p>
         </div>
+
       </section>
 
+
       <section class="auth-panel">
+
         <div class="auth-card card">
+
           <div class="auth-heading">
-            <span class="badge">SOMA SCHOOLS</span>
-            <h2>${isRegister ? "Create your account" : "Welcome back"}</h2>
+
+            <span class="badge badge-primary">
+              SOMA SCHOOLS
+            </span>
+
+            <h2>
+              ${isRegister
+                ? "Create your account"
+                : "Welcome back"}
+            </h2>
+
             <p class="text-muted">
-              ${
-                isRegister
-                  ? "Get started with your Soma Schools account."
-                  : "Sign in to continue to your workspace."
-              }
+              ${isRegister
+                ? "Get started with your Soma Schools account."
+                : "Sign in to continue to your workspace."}
             </p>
+
           </div>
 
+
           <form id="auth-form">
-            ${
-              isRegister
-                ? `
-                  <div class="form-group">
-                    <label class="label" for="full-name">
-                      Full name
-                    </label>
-                    <input
-                      class="input"
-                      id="full-name"
-                      name="fullName"
-                      type="text"
-                      placeholder="Enter your full name"
-                      autocomplete="name"
-                      required
-                    >
-                  </div>
-                `
-                : ""
-            }
+
+            ${isRegister ? `
+              <div class="form-group">
+
+                <label class="form-label" for="full-name">
+                  Full name
+                </label>
+
+                <input
+                  class="form-control"
+                  id="full-name"
+                  name="fullName"
+                  type="text"
+                  placeholder="Enter your full name"
+                  autocomplete="name"
+                  maxlength="120"
+                  required
+                >
+
+              </div>
+            ` : ""}
+
 
             <div class="form-group">
-              <label class="label" for="email">
+
+              <label class="form-label" for="email">
                 Email address
               </label>
+
               <input
-                class="input"
+                class="form-control"
                 id="email"
                 name="email"
                 type="email"
@@ -137,54 +270,63 @@ function renderAuth(mode = "login") {
                 autocomplete="email"
                 required
               >
+
             </div>
 
+
             <div class="form-group">
-              <label class="label" for="password">
+
+              <label class="form-label" for="password">
                 Password
               </label>
+
               <input
-                class="input"
+                class="form-control"
                 id="password"
                 name="password"
                 type="password"
                 placeholder="Enter your password"
-                autocomplete="${isRegister ? "new-password" : "current-password"}"
+                autocomplete="${isRegister
+                  ? "new-password"
+                  : "current-password"}"
                 minlength="8"
                 required
               >
+
             </div>
 
-            ${
-              isRegister
-                ? `
-                  <p class="text-muted form-hint">
-                    Use at least 8 characters for your password.
-                  </p>
-                `
-                : `
-                  <button
-                    type="button"
-                    class="text-button"
-                    id="forgot-password"
-                  >
-                    Forgot password?
-                  </button>
-                `
-            }
 
-            <button class="btn btn-primary auth-submit" type="submit">
+            ${isRegister ? `
+              <p class="form-hint text-muted">
+                Use at least 8 characters for your password.
+              </p>
+            ` : `
+              <button
+                type="button"
+                class="text-button"
+                id="forgot-password"
+              >
+                Forgot password?
+              </button>
+            `}
+
+
+            <button
+              class="btn btn-primary btn-block auth-submit"
+              type="submit"
+            >
               ${isRegister ? "Create account" : "Sign in"}
             </button>
+
           </form>
 
+
           <div class="auth-switch">
+
             <span class="text-muted">
-              ${
-                isRegister
-                  ? "Already have an account?"
-                  : "New to Soma Schools?"
-              }
+              ${isRegister
+                ? "Already have an account?"
+                : "New to Soma Schools?"}
             </span>
 
             <button
@@ -192,38 +334,54 @@ function renderAuth(mode = "login") {
               class="text-button"
               id="switch-mode"
             >
-              ${isRegister ? "Sign in" : "Create an account"}
+              ${isRegister
+                ? "Sign in"
+                : "Create an account"}
             </button>
+
           </div>
 
+
           <p class="auth-footer">
-            By continuing, you agree to use Soma Schools responsibly.
+            Soma Schools · Smarter Assessments. Better Learning.
           </p>
+
         </div>
+
       </section>
+
     </main>
   `;
 
-  document.getElementById("switch-mode").addEventListener("click", () => {
-    renderAuth(isRegister ? "login" : "register");
-  });
 
-  document.getElementById("auth-form").addEventListener(
-    "submit",
-    handleAuth
-  );
+  document
+    .getElementById("switch-mode")
+    .addEventListener("click", () => {
+      renderAuth(isRegister ? "login" : "register");
+    });
 
-  document.getElementById("forgot-password")?.addEventListener(
-    "click",
-    handlePasswordReset
-  );
+
+  document
+    .getElementById("auth-form")
+    .addEventListener("submit", handleAuth);
+
+
+  document
+    .getElementById("forgot-password")
+    ?.addEventListener("click", handlePasswordReset);
 }
+
+
+/* =========================================
+   LOGIN AND REGISTRATION
+========================================= */
 
 async function handleAuth(event) {
   event.preventDefault();
 
   const form = event.currentTarget;
   const button = form.querySelector('button[type="submit"]');
+
   const formData = new FormData(form);
 
   const email = formData.get("email");
@@ -235,64 +393,115 @@ async function handleAuth(event) {
 
   try {
     if (currentMode === "register") {
-      const data = await registerUser({
+
+      const result = await register({
         fullName,
         email,
         password
       });
 
-      if (!data.session) {
+      if (result.confirmationRequired) {
         showToast(
-          "Account created! Check your email to confirm registration."
+          "Account created! Check your email to confirm registration.",
+          "success"
         );
+
         renderAuth("login");
-      } else {
-        showToast("Account created successfully!");
+        return;
       }
+
+      showToast("Account created successfully!", "success");
+
+      await renderApp(result.session);
+
     } else {
-      await loginUser({ email, password });
-      showToast("Signed in successfully!");
+
+      const result = await login({
+        email,
+        password
+      });
+
+      showToast("Signed in successfully!", "success");
+
+      await renderApp(result.session);
     }
+
   } catch (error) {
-    showToast(error.message || "Something went wrong.");
+
+    showToast(
+      error.message || "Something went wrong.",
+      "error"
+    );
+
   } finally {
+
     if (document.body.contains(button)) {
       button.disabled = false;
+
       button.textContent =
-        currentMode === "register" ? "Create account" : "Sign in";
+        currentMode === "register"
+          ? "Create account"
+          : "Sign in";
     }
   }
 }
 
+
+/* =========================================
+   PASSWORD RECOVERY
+========================================= */
+
 async function handlePasswordReset() {
-  const email = document.getElementById("email").value.trim();
+  const emailInput = document.getElementById("email");
+
+  const email = emailInput?.value.trim();
 
   if (!email) {
-    showToast("Enter your email address first.");
+    showToast("Enter your email address first.", "error");
+    emailInput?.focus();
     return;
   }
 
   try {
-    await sendPasswordReset(email);
-    showToast("Password recovery email sent. Check your inbox.");
+
+    await resetPassword(email);
+
+    showToast(
+      "Password recovery email sent. Check your inbox.",
+      "success"
+    );
+
   } catch (error) {
-    showToast(error.message || "Could not send recovery email.");
+
+    showToast(
+      error.message || "Could not send recovery email.",
+      "error"
+    );
   }
 }
+
+
+/* =========================================
+   WORKSPACE CARDS
+========================================= */
 
 function renderWorkspaceCards(workspaces) {
   if (!workspaces.length) {
     return `
       <section class="workspace-card card">
+
         <h2>No school workspaces yet</h2>
+
         <p class="text-muted">
           Create your first school workspace to get started.
         </p>
+
       </section>
     `;
   }
 
   return workspaces.map(membership => {
+
     const school = Array.isArray(membership.schools)
       ? membership.schools[0]
       : membership.schools;
@@ -306,7 +515,10 @@ function renderWorkspaceCards(workspaces) {
 
     return `
       <article class="workspace-card card">
-        <span class="badge">SCHOOL WORKSPACE</span>
+
+        <span class="badge badge-primary">
+          SCHOOL WORKSPACE
+        </span>
 
         <h2>${escapeHTML(school.name)}</h2>
 
@@ -314,114 +526,172 @@ function renderWorkspaceCards(workspaces) {
           ${escapeHTML(school.country || "Uganda")}
         </p>
 
+
         <div class="workspace-status">
-          <span class="badge">
-            ${escapeHTML(membership.role.replace("_", " ").toUpperCase())}
+
+          <span class="badge badge-neutral">
+            ${escapeHTML(
+              String(membership.role || "")
+                .replaceAll("_", " ")
+                .toUpperCase()
+            )}
           </span>
 
           <span class="text-muted">
-            ${escapeHTML(membership.status)}
+            ${escapeHTML(membership.status || "")}
           </span>
+
         </div>
 
-        ${
-          canEdit
-            ? `
-              <div class="academic-entry">
-                <button
-                  type="button"
-                  class="btn btn-primary open-academic-button"
-                  data-school-id="${escapeHTML(school.id)}"
-                >
-                  Academic Management
-                </button>
-              </div>
 
-              <form
-                class="edit-school-form"
-                data-school-id="${escapeHTML(school.id)}"
+        <button
+          type="button"
+          class="btn btn-primary open-academic-button"
+          data-school-id="${escapeHTML(school.id)}"
+        >
+          Open Academic Management
+        </button>
+
+
+        ${canEdit ? `
+
+          <form
+            class="edit-school-form"
+            data-school-id="${escapeHTML(school.id)}"
+          >
+
+            <div class="form-group">
+
+              <label class="form-label">
+                School name
+              </label>
+
+              <input
+                class="form-control"
+                name="schoolName"
+                type="text"
+                value="${escapeHTML(school.name)}"
+                maxlength="150"
+                required
               >
-                <div class="form-group">
-                  <label class="label">
-                    School name
-                  </label>
 
-                  <input
-                    class="input"
-                    name="schoolName"
-                    type="text"
-                    value="${escapeHTML(school.name)}"
-                    maxlength="150"
-                    required
-                  >
-                </div>
+            </div>
 
-                <button class="btn btn-secondary" type="submit">
-                  Save school name
-                </button>
-              </form>
-            `
-            : ""
-        }
+            <button
+              class="btn btn-secondary"
+              type="submit"
+            >
+              Save school name
+            </button>
+
+          </form>
+
+        ` : ""}
+
       </article>
     `;
+
   }).join("");
 }
 
+
+/* =========================================
+   DASHBOARD
+========================================= */
+
 function renderDashboard(user, workspaces = []) {
+
   const displayName =
+    user.user_metadata?.full_name ||
     user.user_metadata?.display_name ||
     user.email?.split("@")[0] ||
     "User";
 
   app.innerHTML = `
+
     <main class="dashboard-page">
+
       <header class="dashboard-header">
+
         <div class="brand">
-          <div class="loading-logo">S</div>
+
+          <img
+            src="assets/logo.svg"
+            alt="Soma Schools"
+          >
+
           <div>
             <h1>Soma Schools</h1>
-            <p class="text-muted">Your school workspaces</p>
+            <p class="text-muted">
+              Your school workspaces
+            </p>
           </div>
+
         </div>
 
-        <button class="btn btn-secondary" id="logout-button">
+        <button
+          class="btn btn-secondary"
+          id="logout-button"
+        >
           Sign out
         </button>
+
       </header>
 
+
       <section class="welcome-section">
-        <span class="badge">YOUR WORKSPACE</span>
-        <h2>Welcome, ${escapeHTML(displayName)}!</h2>
+
+        <span class="badge badge-primary">
+          YOUR WORKSPACE
+        </span>
+
+        <h2>
+          Welcome, ${escapeHTML(displayName)}!
+        </h2>
+
         <p class="text-muted">
           Manage your schools from one place.
         </p>
+
       </section>
 
-      <section>
-        <h2 class="section-title">My schools</h2>
+
+      <section class="section">
+
+        <div class="section-header">
+          <h2 class="section-title">My schools</h2>
+        </div>
 
         <div class="bento-grid">
           ${renderWorkspaceCards(workspaces)}
         </div>
+
       </section>
 
-      <section class="workspace-card card">
+
+      <section class="workspace-card card section">
+
         <h2>Create another school workspace</h2>
 
         <p class="text-muted">
-          You can create another workspace if you manage
+          Create another workspace if you manage
           more than one school.
         </p>
 
+
         <form id="school-form">
+
           <div class="form-group">
-            <label class="label" for="school-name">
+
+            <label
+              class="form-label"
+              for="school-name"
+            >
               School name
             </label>
 
             <input
-              class="input"
+              class="form-control"
               id="school-name"
               name="schoolName"
               type="text"
@@ -429,79 +699,118 @@ function renderDashboard(user, workspaces = []) {
               maxlength="150"
               required
             >
+
           </div>
 
+
           <button
-            class="btn btn-primary auth-submit"
+            class="btn btn-primary"
             id="create-school-button"
             type="submit"
           >
             Create school workspace
           </button>
+
         </form>
 
-        <div class="workspace-status">
-          <span class="badge">Account connected</span>
-          <span class="text-muted">Secure school access</span>
-        </div>
       </section>
+
 
       <footer class="dashboard-footer">
         Soma Schools · Smarter Assessments. Better Learning.
       </footer>
+
     </main>
   `;
 
-  document.getElementById("logout-button").addEventListener(
-    "click",
-    async () => {
-      try {
-        await logoutUser();
-        showToast("You have signed out.");
-      } catch (error) {
-        showToast(error.message || "Sign out failed.");
-      }
-    }
-  );
 
-  document.getElementById("school-form").addEventListener(
-    "submit",
-    handleSchoolCreation
-  );
+  document
+    .getElementById("logout-button")
+    .addEventListener("click", handleLogout);
 
-  document.querySelectorAll(".edit-school-form").forEach(form => {
-    form.addEventListener("submit", handleSchoolUpdate);
-  });
 
-  document.querySelectorAll(".open-academic-button").forEach(button => {
-    button.addEventListener("click", async () => {
-      const schoolId = button.dataset.schoolId;
+  document
+    .getElementById("school-form")
+    .addEventListener("submit", handleSchoolCreation);
 
-      button.disabled = true;
-      button.textContent = "Opening...";
 
-      try {
-        await renderAcademicManagement(
-          app,
-          schoolId,
-          () => renderApp(currentSession)
-        );
-      } catch (error) {
-        showToast(
-          error.message || "Could not open academic management."
-        );
-
-        await renderApp(currentSession);
-      }
+  document
+    .querySelectorAll(".edit-school-form")
+    .forEach(form => {
+      form.addEventListener("submit", handleSchoolUpdate);
     });
-  });
+
+
+  document
+    .querySelectorAll(".open-academic-button")
+    .forEach(button => {
+
+      button.addEventListener("click", async () => {
+
+        const schoolId = button.dataset.schoolId;
+
+        button.disabled = true;
+        button.textContent = "Opening...";
+
+        try {
+
+          await renderAcademicManagement(
+            app,
+            schoolId,
+            () => renderApp(currentSession)
+          );
+
+        } catch (error) {
+
+          showToast(
+            error.message || "Could not open academic management.",
+            "error"
+          );
+
+          await renderApp(currentSession);
+        }
+      });
+    });
 }
+
+
+/* =========================================
+   LOGOUT
+========================================= */
+
+async function handleLogout() {
+  try {
+
+    await logout();
+
+    currentSession = null;
+
+    showToast("You have signed out.", "success");
+
+    await renderApp(null);
+
+  } catch (error) {
+
+    showToast(
+      error.message || "Sign out failed.",
+      "error"
+    );
+  }
+}
+
+
+/* =========================================
+   CREATE SCHOOL
+========================================= */
 
 async function handleSchoolCreation(event) {
   event.preventDefault();
 
   const form = event.currentTarget;
-  const button = document.getElementById("create-school-button");
+
+  const button =
+    document.getElementById("create-school-button");
+
   const formData = new FormData(form);
 
   const schoolName = String(
@@ -509,7 +818,10 @@ async function handleSchoolCreation(event) {
   ).trim();
 
   if (schoolName.length < 2) {
-    showToast("School name must contain at least 2 characters.");
+    showToast(
+      "School name must contain at least 2 characters.",
+      "error"
+    );
     return;
   }
 
@@ -517,31 +829,51 @@ async function handleSchoolCreation(event) {
   button.textContent = "Creating workspace...";
 
   try {
+
     await createSchool(schoolName);
 
-    showToast("School workspace created successfully!");
+    showToast(
+      "School workspace created successfully!",
+      "success"
+    );
 
     await renderApp(currentSession);
+
   } catch (error) {
-    showToast(error.message || "Could not create your school.");
+
+    showToast(
+      error.message || "Could not create your school.",
+      "error"
+    );
 
     button.disabled = false;
     button.textContent = "Create school workspace";
   }
 }
 
+
+/* =========================================
+   UPDATE SCHOOL
+========================================= */
+
 async function handleSchoolUpdate(event) {
   event.preventDefault();
 
   const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
+
+  const button =
+    form.querySelector('button[type="submit"]');
+
   const schoolId = form.dataset.schoolId;
 
   const formData = new FormData(form);
-  const name = String(formData.get("schoolName") || "").trim();
+
+  const name = String(
+    formData.get("schoolName") || ""
+  ).trim();
 
   if (name.length < 2) {
-    showToast("School name must contain at least 2 characters.");
+    showToast("School name is too short.", "error");
     return;
   }
 
@@ -549,20 +881,38 @@ async function handleSchoolUpdate(event) {
   button.textContent = "Saving...";
 
   try {
-    await updateSchoolWorkspace(schoolId, { name });
 
-    showToast("School name updated successfully!");
+    await updateSchoolWorkspace(
+      schoolId,
+      { name }
+    );
+
+    showToast(
+      "School name updated successfully!",
+      "success"
+    );
 
     await renderApp(currentSession);
+
   } catch (error) {
-    showToast(error.message || "Could not update school.");
+
+    showToast(
+      error.message || "Could not update school.",
+      "error"
+    );
 
     button.disabled = false;
     button.textContent = "Save school name";
   }
 }
 
+
+/* =========================================
+   MAIN APPLICATION RENDERER
+========================================= */
+
 async function renderApp(session) {
+
   const version = ++renderingVersion;
 
   currentSession = session;
@@ -572,110 +922,79 @@ async function renderApp(session) {
     return;
   }
 
-  renderLoading();
+  renderLoading("Loading your school workspaces...");
 
   try {
-    const workspaces = await Promise.race([
-      getSchoolWorkspaces(),
-      new Promise((_, reject) => {
-        setTimeout(() => {
-          reject(
-            new Error(
-              "Workspace request timed out. Please check your Supabase connection and school membership."
-            )
-          );
-        }, 15000);
-      })
-    ]);
+
+    const workspaces = await getSchoolWorkspaces();
 
     if (version !== renderingVersion) return;
 
-    renderDashboard(session.user, workspaces);
+    renderDashboard(session.user, workspaces || []);
+
   } catch (error) {
+
     if (version !== renderingVersion) return;
 
     app.innerHTML = `
+
       <main class="dashboard-page">
+
         <header class="dashboard-header">
+
           <h1>Soma Schools</h1>
-          <button class="btn btn-secondary" id="logout-button">
+
+          <button
+            class="btn btn-secondary"
+            id="logout-button"
+          >
             Sign out
           </button>
+
         </header>
 
+
         <section class="workspace-card card">
+
           <h2>Could not load your workspaces</h2>
+
           <p class="text-muted">
-            ${escapeHTML(error.message || "Please try again.")}
+            ${escapeHTML(
+              error.message || "Please try again."
+            )}
           </p>
 
-          <button class="btn btn-primary" id="retry-button">
+          <button
+            class="btn btn-primary"
+            id="retry-button"
+          >
             Try again
           </button>
+
         </section>
+
       </main>
     `;
 
-    document.getElementById("retry-button").addEventListener(
-      "click",
-      () => renderApp(currentSession)
-    );
 
-    document.getElementById("logout-button").addEventListener(
-      "click",
-      async () => {
-        try {
-          await logoutUser();
-        } catch (logoutError) {
-          showToast(logoutError.message || "Sign out failed.");
-        }
-      }
-    );
+    document
+      .getElementById("retry-button")
+      .addEventListener("click", () => {
+        renderApp(currentSession);
+      });
+
+
+    document
+      .getElementById("logout-button")
+      .addEventListener("click", handleLogout);
   }
 }
 
 
-async function initApp() {
-  renderLoading();
-  loadAcademicStyles();
+/* =========================================
+   AUTHENTICATION STATE CHANGES
+========================================= */
 
-  if (!isSupabaseReady()) {
-    renderAuth("login");
-    showToast(
-      "Add your Supabase URL and publishable key in js/config.js."
-    );
-    return;
-  }
+function setupAuthListener() {
 
-  try {
-    // First, check whether a session already exists.
-    const { data, error } = await supabase.auth.getSession();
-
-    if (error) throw error;
-
-    await renderApp(data.session);
-
-    // Then listen for future sign-ins and sign-outs.
-    listenToAuthChanges((event, session) => {
-      setTimeout(() => {
-        renderApp(session);
-      }, 0);
-    });
-
-  } catch (error) {
-    console.error("Soma Schools startup error:", error);
-    renderAuth("login");
-    showToast(
-      error.message || "Could not initialize Soma Schools."
-    );
-  }
-}
-console.log("SOMA APP: JavaScript loaded successfully");
-document.getElementById("app").innerHTML =
-  "<h2>Soma JavaScript is running</h2>";
-
-initApp().catch(error => {
-  console.error("SOMA APP STARTUP ERROR:", error);
-  document.getElementById("app").innerHTML =
-    "<h2>Application startup failed</h2><p>Check the browser console.</p>";
-});
+  if (authSubscripti
