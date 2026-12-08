@@ -689,3 +689,28 @@ REVOKE ALL ON FUNCTION public.deactivate_school_staff(
 GRANT EXECUTE ON FUNCTION public.deactivate_school_staff(
   UUID, UUID, TEXT, TEXT
 ) TO authenticated;
+
+-- ============================================
+-- PERMANENT STAFF HANDOVER AUDIT HISTORY
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.prevent_staff_handover_changes()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  RAISE EXCEPTION
+    'Staff handover history is permanent and cannot be edited or deleted. Create a new record to document a correction.';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS
+  protect_staff_handover_history
+ON public.staff_handovers;
+
+CREATE TRIGGER protect_staff_handover_history
+BEFORE UPDATE OR DELETE
+ON public.staff_handovers
+FOR EACH ROW
+EXECUTE FUNCTION public.prevent_staff_handover_changes();
