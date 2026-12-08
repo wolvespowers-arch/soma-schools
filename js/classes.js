@@ -1,7 +1,10 @@
 
 /* =========================================
    SOMA SCHOOLS — CLASS & STREAM MANAGEMENT
+   Supabase-connected version
    ========================================= */
+
+import { supabase, isSupabaseReady } from "./supabase.js";
 
 export const CLASS_LEVELS = {
   NURSERY: "nursery",
@@ -14,19 +17,80 @@ export const CLASS_STATUS = {
   INACTIVE: "inactive"
 };
 
-/**
- * Clean text values.
- */
+function checkConnection() {
+  if (!isSupabaseReady()) {
+    throw new Error("Supabase is not configured.");
+  }
+}
+
 function cleanText(value) {
   return typeof value === "string"
     ? value.trim().replace(/\s+/g, " ")
     : "";
 }
 
-/**
- * Create a class.
- */
-export function createClass({
+function mapClass(row) {
+  return {
+    id: row.id,
+    schoolId: row.school_id,
+    academicYearId: row.academic_year_id,
+    name: row.name,
+    level: row.level,
+    description: row.description || "",
+    sortOrder: row.sort_order,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
+function mapStream(row) {
+  return {
+    id: row.id,
+    schoolId: row.school_id,
+    classId: row.class_id,
+    name: row.name,
+    description: row.description || "",
+    capacity: row.capacity,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
+/* =========================================
+   CLASSES
+   ========================================= */
+
+// Load classes belonging to a school.
+export async function getClasses(
+  schoolId,
+  academicYearId = null
+) {
+  checkConnection();
+
+  if (!schoolId) {
+    throw new Error("School is required.");
+  }
+
+  let query = supabase
+    .from("classes")
+    .select("*")
+    .eq("school_id", schoolId)
+    .order("sort_order")
+    .order("name");
+
+  if (academicYearId) {
+    query = query.eq("academic_year_id", academicYearId);
+  }
+
+  const { data, error } = await query;
+
+  if (error) throw error;
+
+  return (data || []).map(mapClass);
+}
+
+// Create a class.
+export async function createClass({
   schoolId,
   name,
   level,
@@ -34,123 +98,195 @@ export function createClass({
   description = "",
   sortOrder = 0
 }) {
+  checkConnection();
+
   const className = cleanText(name);
 
-  if (!schoolId) {
-    throw new Error("School is required.");
-  }
-
-  if (!className) {
-    throw new Error("Class name is required.");
+  if (!schoolId || !academicYearId || !className) {
+    throw new Error(
+      "School, academic year and class name are required."
+    );
   }
 
   if (!Object.values(CLASS_LEVELS).includes(level)) {
     throw new Error("Select a valid education level.");
   }
 
-  if (!academicYearId) {
-    throw new Error("Academic year is required.");
-  }
-
   if (!Number.isInteger(sortOrder) || sortOrder < 0) {
     throw new Error("Sort order must be a non-negative integer.");
   }
 
-  return {
-    schoolId,
-    name: className,
-    level,
-    academicYearId,
-    description: cleanText(description),
-    sortOrder,
-    status: CLASS_STATUS.ACTIVE,
-    createdAt: new Date().toISOString()
-  };
+  const { data, error } = await supabase
+    .from("classes")
+    .insert({
+      school_id: schoolId,
+      academic_year_id: academicYearId,
+      name: className,
+      level,
+      description: cleanText(description) || null,
+      sort_order: sortOrder,
+      status: CLASS_STATUS.ACTIVE
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapClass(data);
 }
 
-/**
- * Check for duplicate class names within
- * the same school and academic year.
- */
-export function isClassNameTaken(
-  name,
-  classes = [],
+// Update a class.
+export async function updateClass(
+  classId,
   schoolId,
-  academicYearId,
-  excludeClassId = null
+  updates = {}
 ) {
-  const target = cleanText(name).toLowerCase();
+  checkConnection();
 
-  return classes.some(item =>
-    item.id !== excludeClassId &&
-    item.schoolId === schoolId &&
-    item.academicYearId === academicYearId &&
-    item.name?.trim().toLowerCase() === target
-  );
-}
+  const allowedFields = {
+    name: "name",
+    level: "level",
+    academicYearId: "academic_year_id",
+    description: "description",
+    sortOrder: "sort_order"
+  };
 
-/**
- * Validate a class record.
- */
-export function validateClass(
-  classRecord,
-  existingClasses = [],
-  excludeClassId = null
-) {
-  const errors = [];
+  const payload = {};
 
-  if (!classRecord.schoolId) {
-    errors.push("School is required.");
+  for (const [key, column] of Object.entries(allowedFields)) {
+    if (Object.prototype.hasOwnProperty.call(updates, key)) {
+      payload[column] = updates[key];
+    }
   }
 
-  if (!cleanText(classRecord.name)) {
-    errors.push("Class name is required.");
-  }
+  if (payload.name !== undefined) {
+    payload.name = cleanText(payload.name);
 
-  if (!Object.values(CLASS_LEVELS).includes(classRecord.level)) {
-    errors.push("Invalid education level.");
-  }
-
-  if (!classRecord.academicYearId) {
-    errors.push("Academic year is required.");
+    if (!payload.name) {
+      throw new Error("Class name cannot be empty.");
+    }
   }
 
   if (
-    isClassNameTaken(
-      classRecord.name,
-      existingClasses,
-      classRecord.schoolId,
-      classRecord.academicYearId,
-      excludeClassId
-    )
+    payload.level !== undefined &&
+    !Object.values(CLASS_LEVELS).includes(payload.level)
   ) {
-    errors.push("This class already exists for this academic year.");
+    throw new Error("Invalid education level.");
   }
 
-  return {
-    valid: errors.length === 0,
-    errors
-  };
+  if (
+    payload.sort_order !== undefined &&
+    (!Number.isInteger(payload.sort_order) || payload.sort_order < 0)
+  ) {
+    throw new Error("Invalid sort order.");
+  }
+
+  if (!Object.keys(payload).length) {
+    throw new Error("No valid changes provided.");
+  }
+
+  const { data, error } = await supabase
+    .from("classes")
+    .update(payload)
+    .eq("id", classId)
+    .eq("school_id", schoolId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapClass(data);
 }
 
-/**
- * Create a stream within a class.
- */
-export function createStream({
+// Change class status.
+export async function changeClassStatus(
+  classId,
+  schoolId,
+  status
+) {
+  checkConnection();
+
+  if (!Object.values(CLASS_STATUS).includes(status)) {
+    throw new Error("Invalid class status.");
+  }
+
+  const { data, error } = await supabase
+    .from("classes")
+    .update({ status })
+    .eq("id", classId)
+    .eq("school_id", schoolId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapClass(data);
+}
+
+// Find a class by ID.
+export async function getClass(classId, schoolId) {
+  checkConnection();
+
+  const { data, error } = await supabase
+    .from("classes")
+    .select("*")
+    .eq("id", classId)
+    .eq("school_id", schoolId)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  return data ? mapClass(data) : null;
+}
+
+/* =========================================
+   STREAMS
+   ========================================= */
+
+// Load streams belonging to a school.
+export async function getStreams(
+  schoolId,
+  classId = null
+) {
+  checkConnection();
+
+  if (!schoolId) {
+    throw new Error("School is required.");
+  }
+
+  let query = supabase
+    .from("streams")
+    .select("*")
+    .eq("school_id", schoolId)
+    .order("name");
+
+  if (classId) {
+    query = query.eq("class_id", classId);
+  }
+
+  const { data, error } = await query;
+
+  if (error) throw error;
+
+  return (data || []).map(mapStream);
+}
+
+// Create a stream.
+export async function createStream({
   schoolId,
   classId,
   name,
   description = "",
   capacity = null
 }) {
+  checkConnection();
+
   const streamName = cleanText(name);
 
-  if (!schoolId || !classId) {
-    throw new Error("School and class are required.");
-  }
-
-  if (!streamName) {
-    throw new Error("Stream name is required.");
+  if (!schoolId || !classId || !streamName) {
+    throw new Error(
+      "School, class and stream name are required."
+    );
   }
 
   if (
@@ -160,85 +296,108 @@ export function createStream({
     throw new Error("Capacity must be a positive whole number.");
   }
 
-  return {
-    schoolId,
-    classId,
-    name: streamName,
-    description: cleanText(description),
-    capacity,
-    status: CLASS_STATUS.ACTIVE,
-    createdAt: new Date().toISOString()
+  const { data, error } = await supabase
+    .from("streams")
+    .insert({
+      school_id: schoolId,
+      class_id: classId,
+      name: streamName,
+      description: cleanText(description) || null,
+      capacity,
+      status: CLASS_STATUS.ACTIVE
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapStream(data);
+}
+
+// Update a stream.
+export async function updateStream(
+  streamId,
+  schoolId,
+  updates = {}
+) {
+  checkConnection();
+
+  const allowedFields = {
+    name: "name",
+    description: "description",
+    capacity: "capacity"
   };
-}
 
-/**
- * Check for duplicate stream names within a class.
- */
-export function isStreamNameTaken(
-  name,
-  streams = [],
-  classId,
-  excludeStreamId = null
-) {
-  const target = cleanText(name).toLowerCase();
+  const payload = {};
 
-  return streams.some(stream =>
-    stream.id !== excludeStreamId &&
-    stream.classId === classId &&
-    stream.name?.trim().toLowerCase() === target
-  );
-}
-
-/**
- * Validate stream details.
- */
-export function validateStream(
-  stream,
-  existingStreams = [],
-  excludeStreamId = null
-) {
-  const errors = [];
-
-  if (!stream.schoolId) {
-    errors.push("School is required.");
+  for (const [key, column] of Object.entries(allowedFields)) {
+    if (Object.prototype.hasOwnProperty.call(updates, key)) {
+      payload[column] = updates[key];
+    }
   }
 
-  if (!stream.classId) {
-    errors.push("Class is required.");
-  }
+  if (payload.name !== undefined) {
+    payload.name = cleanText(payload.name);
 
-  if (!cleanText(stream.name)) {
-    errors.push("Stream name is required.");
+    if (!payload.name) {
+      throw new Error("Stream name cannot be empty.");
+    }
   }
 
   if (
-    stream.capacity !== null &&
-    stream.capacity !== undefined &&
-    (!Number.isInteger(stream.capacity) || stream.capacity < 1)
+    payload.capacity !== undefined &&
+    payload.capacity !== null &&
+    (!Number.isInteger(payload.capacity) || payload.capacity < 1)
   ) {
-    errors.push("Invalid stream capacity.");
+    throw new Error("Invalid stream capacity.");
   }
 
-  if (
-    isStreamNameTaken(
-      stream.name,
-      existingStreams,
-      stream.classId,
-      excludeStreamId
-    )
-  ) {
-    errors.push("This stream already exists in this class.");
+  if (!Object.keys(payload).length) {
+    throw new Error("No valid changes provided.");
   }
 
-  return {
-    valid: errors.length === 0,
-    errors
-  };
+  const { data, error } = await supabase
+    .from("streams")
+    .update(payload)
+    .eq("id", streamId)
+    .eq("school_id", schoolId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapStream(data);
 }
 
-/**
- * Filter classes.
- */
+// Change stream status.
+export async function changeStreamStatus(
+  streamId,
+  schoolId,
+  status
+) {
+  checkConnection();
+
+  if (!Object.values(CLASS_STATUS).includes(status)) {
+    throw new Error("Invalid stream status.");
+  }
+
+  const { data, error } = await supabase
+    .from("streams")
+    .update({ status })
+    .eq("id", streamId)
+    .eq("school_id", schoolId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return mapStream(data);
+}
+
+/* =========================================
+   CLASS AND STREAM HELPERS
+   ========================================= */
+
 export function filterClasses(
   classes = [],
   {
@@ -258,16 +417,10 @@ export function filterClasses(
   });
 }
 
-/**
- * Get streams belonging to a class.
- */
 export function getClassStreams(streams = [], classId) {
   return streams.filter(stream => stream.classId === classId);
 }
 
-/**
- * Get students belonging to a class.
- */
 export function getClassStudents(students = [], classId) {
   return students.filter(student =>
     student.classId === classId &&
@@ -275,24 +428,14 @@ export function getClassStudents(students = [], classId) {
   );
 }
 
-/**
- * Calculate class statistics.
- */
 export function getClassStatistics(
   classes = [],
   streams = [],
   students = []
 ) {
   return classes.map(classRecord => {
-    const classStreams = getClassStreams(
-      streams,
-      classRecord.id
-    );
-
-    const classStudents = getClassStudents(
-      students,
-      classRecord.id
-    );
+    const classStreams = getClassStreams(streams, classRecord.id);
+    const classStudents = getClassStudents(students, classRecord.id);
 
     return {
       classId: classRecord.id,
@@ -305,50 +448,10 @@ export function getClassStatistics(
   });
 }
 
-/**
- * Change class status.
- */
-export function changeClassStatus(classRecord, status) {
-  if (!classRecord?.id) {
-    throw new Error("Valid class record is required.");
-  }
-
-  if (!Object.values(CLASS_STATUS).includes(status)) {
-    throw new Error("Invalid class status.");
-  }
-
-  return {
-    ...classRecord,
-    status,
-    updatedAt: new Date().toISOString()
-  };
-}
-
-/**
- * Change stream status.
- */
-export function changeStreamStatus(stream, status) {
-  if (!stream?.id) {
-    throw new Error("Valid stream record is required.");
-  }
-
-  if (!Object.values(CLASS_STATUS).includes(status)) {
-    throw new Error("Invalid stream status.");
-  }
-
-  return {
-    ...stream,
-    status,
-    updatedAt: new Date().toISOString()
-  };
-}
-
-/**
- * Sort classes by configured order.
- */
 export function sortClasses(classes = []) {
   return [...classes].sort((a, b) =>
     a.sortOrder - b.sortOrder ||
     a.name.localeCompare(b.name)
   );
 }
+   
