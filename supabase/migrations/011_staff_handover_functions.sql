@@ -1,7 +1,7 @@
 
 -- ============================================
 -- SOMA SCHOOLS
--- MIGRATION 011: TEACHER HANDOVER FUNCTION
+-- MIGRATION 011: TEACHER HANDOVER
 -- ============================================
 
 CREATE OR REPLACE FUNCTION public.transfer_teacher_responsibilities(
@@ -28,14 +28,13 @@ BEGIN
   END IF;
 
   IF NOT private.is_school_admin(p_school_id) THEN
-    RAISE EXCEPTION 'Only authorized school administrators can perform handovers';
+    RAISE EXCEPTION 'School administrator permission required';
   END IF;
 
   IF p_departing_teacher_id = p_replacement_teacher_id THEN
     RAISE EXCEPTION 'A teacher cannot replace themselves';
   END IF;
 
-  -- Lock both teacher records during the transfer.
   SELECT user_id
   INTO v_departing_user
   FROM public.teachers
@@ -44,8 +43,8 @@ BEGIN
     AND status = 'active'
   FOR UPDATE;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Departing teacher not found or not active';
+  IF NOT FOUND OR v_departing_user IS NULL THEN
+    RAISE EXCEPTION 'Active departing teacher with linked account not found';
   END IF;
 
   SELECT user_id
@@ -56,12 +55,8 @@ BEGIN
     AND status = 'active'
   FOR UPDATE;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Replacement teacher not found or not active';
-  END IF;
-
-  IF v_departing_user IS NULL OR v_replacement_user IS NULL THEN
-    RAISE EXCEPTION 'Both teachers must have linked user accounts';
+  IF NOT FOUND OR v_replacement_user IS NULL THEN
+    RAISE EXCEPTION 'Active replacement teacher with linked account not found';
   END IF;
 
   IF NOT EXISTS (
@@ -72,7 +67,7 @@ BEGIN
       AND role = 'teacher'
       AND status = 'active'
   ) THEN
-    RAISE EXCEPTION 'Departing teacher does not have an active teacher membership';
+    RAISE EXCEPTION 'Departing teacher membership is not active';
   END IF;
 
   IF NOT EXISTS (
@@ -86,15 +81,7 @@ BEGIN
     RAISE EXCEPTION 'Replacement must have an active teacher or headteacher membership';
   END IF;
 
-  -- Preserve old assignments by marking them inactive.
-  UPDATE public.teaching_assignments
-  SET status = 'inactive'
-  WHERE school_id = p_school_id
-    AND teacher_id = p_departing_teacher_id
-    AND status = 'active';
-
-  -- Create replacement assignments without duplicating
-  -- assignments the replacement already has.
+  -- Copy only CURRENT active assignments.
   INSERT INTO public.teaching_assignments (
     school_id,
     teacher_id,
@@ -113,7 +100,7 @@ BEGIN
   FROM public.teaching_assignments old
   WHERE old.school_id = p_school_id
     AND old.teacher_id = p_departing_teacher_id
-    AND old.status = 'inactive'
+    AND old.status = 'active'
     AND NOT EXISTS (
       SELECT 1
       FROM public.teaching_assignments existing
@@ -125,13 +112,19 @@ BEGIN
         AND existing.stream_id IS NOT DISTINCT FROM old.stream_id
     );
 
-  -- Mark the departing staff record as left.
+  -- Preserve the departing teacher's assignment history.
+  UPDATE public.teaching_assignments
+  SET status = 'inactive'
+  WHERE school_id = p_school_id
+    AND teacher_id = p_departing_teacher_id
+    AND status = 'active';
+
   UPDATE public.teachers
   SET status = 'left'
   WHERE id = p_departing_teacher_id
     AND school_id = p_school_id;
 
-  -- Suspend access to this school only.
+  -- Remove access to this school only.
   UPDATE public.school_memberships
   SET status = 'suspended'
   WHERE school_id = p_school_id
@@ -139,7 +132,6 @@ BEGIN
     AND role = 'teacher'
     AND status = 'active';
 
-  -- Record the completed handover.
   INSERT INTO public.staff_handovers (
     school_id,
     departing_user_id,
