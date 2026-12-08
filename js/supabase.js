@@ -20,10 +20,11 @@ const supabaseKey =
   SUPABASE_CONFIG.anonKey ||
   SUPABASE_CONFIG.publishableKey;
 
+
 const isPlaceholder =
   !supabaseKey ||
-  supabaseKey === "`YOUR_SUPABASE_PUBLISHABLE_KEY`
-   ";
+  supabaseKey === "YOUR_SUPABASE_PUBLISHABLE_KEY" ||
+  supabaseKey === "YOUR_SUPABASE_ANON_KEY";
 
 export const isSupabaseReady =
   Boolean(supabaseUrl && supabaseKey && !isPlaceholder);
