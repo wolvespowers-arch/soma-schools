@@ -254,4 +254,5 @@ export async function isAuthenticated() {
   const session = await getCurrentSession();
 
   return Boolean(session?.user);
-}
+     }
+     
