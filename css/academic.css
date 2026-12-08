@@ -1,0 +1,241 @@
+
+/* SOMA SCHOOLS — ACADEMIC MANAGEMENT */
+
+.academic-management {
+  padding-top: 24px;
+  padding-bottom: 100px;
+}
+
+.academic-management .section-title {
+  margin: 28px 0 22px;
+}
+
+.academic-management .section-title h2 {
+  color: var(--navy);
+  font-size: 26px;
+  font-weight: 750;
+  margin-bottom: 8px;
+}
+
+.academic-management .card {
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  padding: 22px;
+  box-shadow: 0 5px 20px rgba(23, 37, 84, 0.04);
+  margin-bottom: 20px;
+}
+
+.academic-create-year h3 {
+  font-size: 19px;
+  color: var(--navy);
+  margin-bottom: 20px;
+}
+
+.academic-management .form-group {
+  margin-bottom: 16px;
+}
+
+.academic-management .label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.academic-management .input {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: #FAFBFF;
+  color: var(--text);
+  font: inherit;
+}
+
+.academic-management .input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.10);
+}
+
+.academic-management .btn {
+  min-height: 42px;
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.academic-management .btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.academic-year-card {
+  margin-bottom: 22px;
+}
+
+.academic-year-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.academic-year-header h3 {
+  font-size: 21px;
+  color: var(--navy);
+  margin-bottom: 7px;
+}
+
+.academic-year-header p {
+  font-size: 13px;
+}
+
+.academic-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 11px;
+  border-radius: 30px;
+  background: #EEF3FF;
+  color: #2855B7;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.academic-year-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.academic-status-select {
+  width: auto;
+  min-width: 135px;
+  font-size: 13px;
+}
+
+.academic-terms-section {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  margin-top: 20px;
+}
+
+.academic-terms-section h4 {
+  color: var(--navy);
+  font-size: 16px;
+  margin-bottom: 16px;
+}
+
+.academic-term {
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  margin-bottom: 12px;
+  background: #FAFBFF;
+}
+
+.academic-term-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.academic-term-info strong {
+  color: var(--navy);
+  font-size: 15px;
+}
+
+.academic-term-info span,
+.academic-term-info small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.academic-term-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.academic-edit-form,
+.academic-add-term-form {
+  margin-top: 16px;
+  padding: 17px;
+  border-radius: 15px;
+  background: var(--surface-soft);
+}
+
+.academic-edit-form[hidden],
+.academic-add-term-form[hidden] {
+  display: none;
+}
+
+.academic-message {
+  padding: 0;
+  margin-bottom: 15px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+
+.academic-message.success,
+.academic-message.error {
+  padding: 12px 15px;
+}
+
+.academic-message.success {
+  color: #166534;
+  background: #DCFCE7;
+}
+
+.academic-message.error {
+  color: #991B1B;
+  background: #FEE2E2;
+}
+
+.academic-years-list {
+  margin-top: 24px;
+}
+
+@media (max-width: 600px) {
+  .academic-management {
+    padding: 16px 14px 90px;
+  }
+
+  .academic-management .card {
+    padding: 17px;
+    border-radius: 18px;
+  }
+
+  .academic-year-header h3 {
+    font-size: 19px;
+  }
+
+  .academic-year-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .academic-status-select {
+    width: 100%;
+  }
+
+  .academic-term-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .academic-term-actions .btn,
+  .academic-term-actions .input {
+    width: 100%;
+  }
+  }
