@@ -1,4 +1,3 @@
-
 import {
   registerUser,
   loginUser,
@@ -576,7 +575,18 @@ async function renderApp(session) {
   renderLoading();
 
   try {
-    const workspaces = await getSchoolWorkspaces();
+    const workspaces = await Promise.race([
+      getSchoolWorkspaces(),
+      new Promise((_, reject) => {
+        setTimeout(() => {
+          reject(
+            new Error(
+              "Workspace request timed out. Please check your Supabase connection and school membership."
+            )
+          );
+        }, 15000);
+      })
+    ]);
 
     if (version !== renderingVersion) return;
 
@@ -624,7 +634,6 @@ async function renderApp(session) {
   }
 }
 
-
 async function initApp() {
   renderLoading();
   loadAcademicStyles();
@@ -653,3 +662,4 @@ async function initApp() {
 }
 
 initApp();
+                                                          
