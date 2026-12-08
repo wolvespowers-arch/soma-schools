@@ -106,13 +106,25 @@ function showToast(message, type = "info") {
   setTimeout(() => toast.remove(), 4000);
 }
 
-  function renderLoading(message = "Preparing your school workspace...") {
+function renderLoading(message = "Preparing your school workspace...") {
   const loading = document.getElementById("app-loading");
 
   if (loading) {
     loading.style.display = "flex";
 
-    const messageElement = 
+    const messageElement =
+      loading.querySelector(".loading-message");
+
+    if (messageElement) {
+      messageElement.textContent = message;
+    }
+  }
+
+  if (app) {
+    app.innerHTML = "";
+  }
+}
+
 function loadAcademicStyles() {
   if (document.getElementById("academic-styles")) return;
 
