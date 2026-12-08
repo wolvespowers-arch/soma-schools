@@ -18,10 +18,15 @@ export const CLASS_STATUS = {
 };
 
 function checkConnection() {
-  if (!isSupabaseReady()) {
+  const ready =
+    typeof isSupabaseReady === "function"
+      ? isSupabaseReady()
+      : isSupabaseReady;
+
+  if (!ready || !supabase) {
     throw new Error("Supabase is not configured.");
   }
-}
+ }
 
 function cleanText(value) {
   return typeof value === "string"
