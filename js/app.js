@@ -303,7 +303,7 @@ async function handleAuth(event) {
   event.preventDefault();
 
   const form = event.currentTarget;
-  const fullName = form.querySelector("#fullName")?.value.trim() || "";
+  const fullName = form.querySelector("#full-name")?.value.trim() || "";
   const email = form.querySelector("#email")?.value.trim() || "";
   const password = form.querySelector("#password")?.value || "";
   const submitButton = form.querySelector('button[type="submit"]');
