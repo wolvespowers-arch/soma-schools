@@ -24,14 +24,9 @@ import {
   getSchoolWorkspaces,
   updateSchoolWorkspace
 } from "./workspace.js";
-
 import {
-  
-await renderAcademicManagement(
-  app,
-  school.id,
-  () => handleOpenWorkspace(school.id)
-);
+  renderAcademicManagement
+} from "./academic-ui.js";
 
 /* ==========================================
    APPLICATION STATE
