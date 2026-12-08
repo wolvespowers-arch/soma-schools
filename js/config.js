@@ -18,7 +18,7 @@ export const SUPABASE_CONFIG = {
 
   // Replace this placeholder with your existing
   // Supabase publishable key (sb_publishable_...).
-  anonKey: "YOUR_SUPABASE_PUBLISHABLE_KEY"
+  anonKey: "sb_publishable_W827UkgAEIg_lbVso_eLXg_UKnP_m4e"
 };
 
 
