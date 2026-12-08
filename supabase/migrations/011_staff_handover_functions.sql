@@ -1,5 +1,4 @@
-
-- ============================================
+-- ============================================
 -- SOMA SCHOOLS
 -- MIGRATION 011: TEACHER HANDOVER
 -- ============================================
@@ -806,9 +805,16 @@ $$;
 -- SECURE STAFF HANDOVER HISTORY INSERTION
 -- ============================================
 
-REVOKE INSERT, UPDATE, DELETE
+-- Remove all direct client privileges, including TRUNCATE.
+REVOKE ALL PRIVILEGES
 ON TABLE public.staff_handovers
 FROM anon, authenticated;
+
+-- Allow authenticated school administrators to read history.
+-- RLS policies still control which rows they can see.
+GRANT SELECT
+ON TABLE public.staff_handovers
+TO authenticated;
 
 DROP TRIGGER IF EXISTS
   protect_staff_handover_history
