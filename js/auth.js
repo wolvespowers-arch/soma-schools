@@ -1,108 +1,257 @@
 
+/* =========================================
+   SOMA SCHOOLS
+   AUTHENTICATION MANAGEMENT
+   File: js/auth.js
+========================================= */
+
 import { supabase, isSupabaseReady } from "./supabase.js";
 
-function checkConnection() {
-  if (!isSupabaseReady()) {
+
+/* =========================================
+   CONFIGURATION CHECK
+========================================= */
+
+function ensureSupabase() {
+  if (!isSupabaseReady || !supabase) {
     throw new Error(
       "Soma Schools is not connected to Supabase. Check js/config.js."
     );
   }
 }
 
-export async function registerUser({
+
+/* =========================================
+   REGISTER NEW ACCOUNT
+========================================= */
+
+export async function register({
   fullName,
   email,
   password
 }) {
-  checkConnection();
+  ensureSupabase();
 
-  if (!fullName?.trim() || !email?.trim() || !password) {
-    throw new Error("Please complete all registration fields.");
+  const name = String(fullName || "").trim();
+  const normalizedEmail = String(email || "")
+    .trim()
+    .toLowerCase();
+
+  if (!name) {
+    throw new Error("Please enter your full name.");
   }
 
-  if (password.length < 8) {
-    throw new Error("Your password must contain at least 8 characters.");
+  if (!normalizedEmail) {
+    throw new Error("Please enter your email address.");
+  }
+
+  if (!password || password.length < 8) {
+    throw new Error(
+      "Your password must contain at least 8 characters."
+    );
   }
 
   const { data, error } = await supabase.auth.signUp({
-    email: email.trim(),
+    email: normalizedEmail,
     password,
     options: {
       data: {
-        display_name: fullName.trim()
+        full_name: name
       }
     }
   });
 
-  if (error) throw error;
-
-  return data;
-}
-
-export async function loginUser({ email, password }) {
-  checkConnection();
-
-  if (!email?.trim() || !password) {
-    throw new Error("Enter your email and password.");
+  if (error) {
+    throw error;
   }
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim(),
-    password
-  });
-
-  if (error) throw error;
-
-  return data;
+  return {
+    user: data.user,
+    session: data.session,
+    confirmationRequired: !data.session
+  };
 }
 
-export async function logoutUser() {
-  checkConnection();
+
+/* =========================================
+   LOGIN
+========================================= */
+
+export async function login({
+  email,
+  password
+}) {
+  ensureSupabase();
+
+  const normalizedEmail = String(email || "")
+    .trim()
+    .toLowerCase();
+
+  if (!normalizedEmail || !password) {
+    throw new Error(
+      "Enter your email address and password."
+    );
+  }
+
+  const { data, error } =
+    await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  return {
+    user: data.user,
+    session: data.session
+  };
+}
+
+
+/* =========================================
+   LOGOUT
+========================================= */
+
+export async function logout() {
+  ensureSupabase();
 
   const { error } = await supabase.auth.signOut();
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
 
   return true;
 }
 
-export async function sendPasswordReset(email) {
-  checkConnection();
 
-  if (!email?.trim()) {
+/* =========================================
+   PASSWORD RECOVERY
+========================================= */
+
+export async function resetPassword(email) {
+  ensureSupabase();
+
+  const normalizedEmail = String(email || "")
+    .trim()
+    .toLowerCase();
+
+  if (!normalizedEmail) {
     throw new Error("Enter your email address.");
   }
 
-  const { error } = await supabase.auth.resetPasswordForEmail(
-    email.trim(),
-    {
-      redirectTo: window.location.origin
-    }
-  );
+  const { error } = await supabase.auth
+    .resetPasswordForEmail(normalizedEmail, {
+      redirectTo: `${window.location.origin}/`
+    });
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
 
   return true;
 }
 
-export async function getCurrentUser() {
-  checkConnection();
 
-  const { data, error } = await supabase.auth.getUser();
+/* =========================================
+   UPDATE PASSWORD
+========================================= */
 
-  if (error) throw error;
+export async function updatePassword(newPassword) {
+  ensureSupabase();
+
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error(
+      "Your new password must contain at least 8 characters."
+    );
+  }
+
+  const { data, error } = await supabase.auth
+    .updateUser({
+      password: newPassword
+    });
+
+  if (error) {
+    throw error;
+  }
 
   return data.user;
 }
 
+
+/* =========================================
+   GET CURRENT USER
+========================================= */
+
+export async function getCurrentUser() {
+  ensureSupabase();
+
+  const { data, error } =
+    await supabase.auth.getUser();
+
+  if (error) {
+    throw error;
+  }
+
+  return data.user;
+}
+
+
+/* =========================================
+   GET CURRENT SESSION
+========================================= */
+
+export async function getCurrentSession() {
+  ensureSupabase();
+
+  const { data, error } =
+    await supabase.auth.getSession();
+
+  if (error) {
+    throw error;
+  }
+
+  return data.session;
+}
+
+
+/* =========================================
+   AUTH STATE LISTENER
+========================================= */
+
 export function listenToAuthChanges(callback) {
-  checkConnection();
+  ensureSupabase();
+
+  if (typeof callback !== "function") {
+    throw new Error(
+      "An authentication callback is required."
+    );
+  }
 
   const {
     data: { subscription }
-  } = supabase.auth.onAuthStateChange((event, session) => {
-    callback(event, session);
-  });
+  } = supabase.auth.onAuthStateChange(
+    (event, session) => {
+      callback({
+        event,
+        session,
+        user: session?.user || null
+      });
+    }
+  );
 
-  return () => subscription.unsubscribe();
-        }
+  return subscription;
+}
+
+
+/* =========================================
+   AUTHENTICATION STATUS
+========================================= */
+
+export async function isAuthenticated() {
+  const session = await getCurrentSession();
+
+  return Boolean(session?.user);
+}
