@@ -1,8 +1,6 @@
-
 /* ==========================================
    SOMA SCHOOLS
-   MAIN APPLICATION CONTROLLER
-   PART 1 OF 4
+   MAIN APPLICATION CONTROLLER (FIXED)
    ========================================== */
 
 import {
@@ -20,13 +18,11 @@ import {
 
 import { createSchool } from "./schools.js";
 
-import {
-  getSchoolWorkspaces,
-  updateSchoolWorkspace
-} from "./workspace.js";
-import {
-  renderAcademicManagement
-} from "./academic-ui.js";
+// FIX: removed unused import "updateSchoolWorkspace".
+// If workspace.js did not export it, the whole app crashed silently.
+import { getSchoolWorkspaces } from "./workspace.js";
+
+import { renderAcademicManagement } from "./academic-ui.js";
 
 /* ==========================================
    APPLICATION STATE
@@ -40,6 +36,9 @@ let currentMode = "login";
 let currentSession = null;
 let renderingVersion = 0;
 let authSubscription = null;
+
+// FIX: detect the password-reset link so the user can set a new password
+let isRecovering = window.location.hash.includes("type=recovery");
 
 
 /* ==========================================
@@ -56,6 +55,15 @@ function escapeHTML(value = "") {
   })[char]);
 }
 
+// FIX: timeout so a hanging request shows an error instead of loading forever
+function withTimeout(promise, ms = 10000) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("Request timed out. Check your connection and try again.")), ms)
+    )
+  ]);
+}
 
 function showToast(message, type = "info") {
   let container = document.getElementById("toast-container");
@@ -104,14 +112,21 @@ function showToast(message, type = "info") {
   setTimeout(() => toast.remove(), 4000);
 }
 
+function hideLoadingScreen() {
+  const loading = document.getElementById("app-loading");
+
+  if (loading) {
+    loading.style.display = "none";
+  }
+}
+
 function renderLoading(message = "Preparing your school workspace...") {
   const loading = document.getElementById("app-loading");
 
   if (loading) {
     loading.style.display = "flex";
 
-    const messageElement =
-      loading.querySelector(".loading-message");
+    const messageElement = loading.querySelector(".loading-message");
 
     if (messageElement) {
       messageElement.textContent = message;
@@ -129,9 +144,34 @@ function loadAcademicStyles() {
   const link = document.createElement("link");
   link.id = "academic-styles";
   link.rel = "stylesheet";
-  link.href = "css/academic.css";
+  // FIX: absolute path so it works on any route
+  link.href = "/css/academic.css";
 
   document.head.appendChild(link);
+}
+
+// FIX: shared error screen that ALWAYS hides the loader first
+function renderErrorScreen(title, message, buttonId, buttonText, onClick) {
+  hideLoadingScreen();
+
+  if (!app) {
+    document.body.innerHTML = `<p style="padding:24px;font-family:sans-serif">${escapeHTML(title)}: ${escapeHTML(message)}</p>`;
+    return;
+  }
+
+  app.innerHTML = `
+    <main class="dashboard-page">
+      <section class="error-card">
+        <h2>${escapeHTML(title)}</h2>
+        <p class="text-muted">${escapeHTML(message)}</p>
+        <button id="${buttonId}" class="btn btn-primary" type="button">
+          ${escapeHTML(buttonText)}
+        </button>
+      </section>
+    </main>
+  `;
+
+  document.getElementById(buttonId)?.addEventListener("click", onClick);
 }
 
 
@@ -141,13 +181,7 @@ function loadAcademicStyles() {
 
 function renderAuth(mode = "login") {
   currentMode = mode;
-
-  // Hide the initial loading screen
-  const loading = document.getElementById("app-loading");
-
-  if (loading) {
-    loading.style.display = "none";
-  }
+  hideLoadingScreen();
 
   const isRegister = mode === "register";
 
@@ -156,7 +190,7 @@ function renderAuth(mode = "login") {
       <section class="auth-panel">
 
         <div class="auth-brand">
-          <img src="assets/logo.svg" alt="Soma Schools">
+          <img src="/assets/logo.svg" alt="Soma Schools">
 
           <h1>Soma Schools</h1>
           <p>Smarter Assessments. Better Learning.</p>
@@ -165,13 +199,9 @@ function renderAuth(mode = "login") {
         <div class="auth-card">
 
           <div class="auth-heading">
-            <span class="badge badge-primary">
-              SOMA SCHOOLS
-            </span>
+            <span class="badge badge-primary">SOMA SCHOOLS</span>
 
-            <h2>
-              ${isRegister ? "Create your account" : "Welcome back"}
-            </h2>
+            <h2>${isRegister ? "Create your account" : "Welcome back"}</h2>
 
             <p>
               ${isRegister
@@ -184,10 +214,7 @@ function renderAuth(mode = "login") {
 
             ${isRegister ? `
               <div class="form-group">
-                <label class="form-label" for="full-name">
-                  Full name
-                </label>
-
+                <label class="form-label" for="full-name">Full name</label>
                 <input
                   class="form-control"
                   id="full-name"
@@ -201,10 +228,7 @@ function renderAuth(mode = "login") {
             ` : ""}
 
             <div class="form-group">
-              <label class="form-label" for="email">
-                Email address
-              </label>
-
+              <label class="form-label" for="email">Email address</label>
               <input
                 class="form-control"
                 id="email"
@@ -217,10 +241,7 @@ function renderAuth(mode = "login") {
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="password">
-                Password
-              </label>
-
+              <label class="form-label" for="password">Password</label>
               <input
                 class="form-control"
                 id="password"
@@ -233,23 +254,14 @@ function renderAuth(mode = "login") {
             </div>
 
             ${!isRegister ? `
-              <button
-                type="button"
-                class="text-button"
-                id="forgot-password"
-              >
+              <button type="button" class="text-button" id="forgot-password">
                 Forgot password?
               </button>
             ` : `
-              <p class="form-help">
-                Use at least 8 characters.
-              </p>
+              <p class="form-help">Use at least 8 characters.</p>
             `}
 
-            <button
-              class="btn btn-primary btn-block auth-submit"
-              type="submit"
-            >
+            <button class="btn btn-primary btn-block auth-submit" type="submit">
               ${isRegister ? "Create account" : "Sign in"}
             </button>
 
@@ -257,16 +269,10 @@ function renderAuth(mode = "login") {
 
           <div class="auth-switch">
             <span>
-              ${isRegister
-                ? "Already have an account?"
-                : "New to Soma Schools?"}
+              ${isRegister ? "Already have an account?" : "New to Soma Schools?"}
             </span>
 
-            <button
-              type="button"
-              class="text-button"
-              id="switch-mode"
-            >
+            <button type="button" class="text-button" id="switch-mode">
               ${isRegister ? "Sign in" : "Create an account"}
             </button>
           </div>
@@ -329,9 +335,11 @@ async function handleAuth(event) {
     console.error("Authentication error:", error);
     showToast(error.message || "Authentication failed.", "error");
   } finally {
-    if (submitButton) {
-      submitButton.disabled = false;
-      submitButton.textContent =
+    // The form may have been replaced after a successful login
+    const button = document.querySelector('#auth-form button[type="submit"]');
+    if (button) {
+      button.disabled = false;
+      button.textContent =
         currentMode === "register" ? "Create account" : "Sign in";
     }
   }
@@ -353,6 +361,85 @@ async function handlePasswordReset() {
     showToast(error.message || "Could not send reset instructions.", "error");
   }
 }
+
+// FIX: screen to set a new password after clicking the reset email link
+function renderPasswordRecovery() {
+  hideLoadingScreen();
+
+  app.innerHTML = `
+    <main class="auth-page">
+      <section class="auth-panel">
+        <div class="auth-card">
+          <div class="auth-heading">
+            <h2>Set a new password</h2>
+            <p>Choose a new password for your account.</p>
+          </div>
+
+          <form id="recovery-form">
+            <div class="form-group">
+              <label class="form-label" for="new-password">New password</label>
+              <input
+                class="form-control"
+                id="new-password"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                required
+              >
+            </div>
+
+            <button class="btn btn-primary btn-block" type="submit">
+              Update password
+            </button>
+          </form>
+        </div>
+      </section>
+    </main>
+  `;
+
+  document.getElementById("recovery-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const password = document.getElementById("new-password")?.value || "";
+      const button = event.currentTarget.querySelector('button[type="submit"]');
+
+      if (password.length < 8) {
+        showToast("Use at least 8 characters.", "error");
+        return;
+      }
+
+      if (button) {
+        button.disabled = true;
+        button.textContent = "Updating...";
+      }
+
+      try {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        isRecovering = false;
+        history.replaceState(null, "", window.location.pathname);
+        showToast("Password updated.", "success");
+
+        const { data } = await supabase.auth.getSession();
+        await renderApp(data.session);
+      } catch (error) {
+        console.error("Password update error:", error);
+        showToast(error.message || "Could not update password.", "error");
+
+        if (button) {
+          button.disabled = false;
+          button.textContent = "Update password";
+        }
+      }
+    });
+}
+
+
+/* ==========================================
+   DASHBOARD
+   ========================================== */
 
 function renderWorkspaceCards(workspaces = []) {
   if (!workspaces.length) {
@@ -394,14 +481,8 @@ function renderWorkspaceCards(workspaces = []) {
     `;
   }).join("");
 }
-function hideLoadingScreen() {
-  const loading = document.getElementById("app-loading");
 
-  if (loading) {
-    loading.style.display = "none";
-  }
-}
-async function renderDashboard(session) {
+async function renderDashboard(session, version) {
   currentSession = session;
 
   const user = session?.user;
@@ -414,13 +495,17 @@ async function renderDashboard(session) {
   renderLoading("Loading your school workspaces...");
 
   try {
-    const workspaces = await getSchoolWorkspaces();
+    // FIX: timeout added
+    const workspaces = await withTimeout(getSchoolWorkspaces());
+
+    // FIX: stale-render check now happens right after the slow request
+    if (version !== undefined && version !== renderingVersion) return;
 
     app.innerHTML = `
       <main class="dashboard-page">
         <header class="dashboard-header">
           <div class="brand">
-            <img src="assets/logo.svg" alt="Soma Schools" class="brand-logo">
+            <img src="/assets/logo.svg" alt="Soma Schools" class="brand-logo">
             <div>
               <h2>Soma Schools</h2>
               <p>Smarter Assessments. Better Learning.</p>
@@ -455,9 +540,7 @@ async function renderDashboard(session) {
 
         <section class="create-school-section">
           <h2>Create a school workspace</h2>
-          <p class="text-muted">
-            Set up a workspace for your school.
-          </p>
+          <p class="text-muted">Set up a workspace for your school.</p>
 
           <form id="createSchoolForm" class="school-create-form">
             <label for="schoolName">School name</label>
@@ -480,9 +563,11 @@ async function renderDashboard(session) {
       </main>
     `;
 
+    hideLoadingScreen();
+
     document.querySelector("#logoutButton")
       ?.addEventListener("click", handleLogout);
-         hideLoadingScreen();
+
     document.querySelector("#createSchoolForm")
       ?.addEventListener("submit", handleCreateSchool);
 
@@ -496,20 +581,13 @@ async function renderDashboard(session) {
   } catch (error) {
     console.error("Dashboard error:", error);
 
-    app.innerHTML = `
-      <main class="dashboard-page">
-        <section class="error-card">
-          <h2>Could not load your school workspaces</h2>
-          <p class="text-muted">${escapeHTML(error.message || "Please try again.")}</p>
-          <button id="retryDashboard" class="btn btn-primary" type="button">
-            Try again
-          </button>
-        </section>
-      </main>
-    `;
-         hideLoadingScreen();
-    document.querySelector("#retryDashboard")
-      ?.addEventListener("click", () => renderDashboard(currentSession));
+    renderErrorScreen(
+      "Could not load your school workspaces",
+      error.message || "Please try again.",
+      "retryDashboard",
+      "Try again",
+      () => renderDashboard(currentSession)
+    );
   }
 }
 
@@ -528,8 +606,9 @@ async function handleLogout() {
 async function handleCreateSchool(event) {
   event.preventDefault();
 
+  const form = event.currentTarget;
   const input = document.querySelector("#schoolName");
-  const button = event.currentTarget.querySelector('button[type="submit"]');
+  const button = form.querySelector('button[type="submit"]');
   const schoolName = input?.value.trim();
 
   if (!schoolName) {
@@ -543,13 +622,13 @@ async function handleCreateSchool(event) {
   }
 
   try {
-    await createSchool(schoolName);
-    showToast("School workspace created successfully!");
+    await withTimeout(createSchool(schoolName));
+    showToast("School workspace created successfully!", "success");
     await renderDashboard(currentSession);
   } catch (error) {
     console.error("Create school error:", error);
     showToast(error.message || "Could not create school.", "error");
-  } finally {
+
     if (button) {
       button.disabled = false;
       button.textContent = "Create school";
@@ -563,13 +642,24 @@ async function handleOpenWorkspace(schoolId) {
     return;
   }
 
+  const userId = currentSession?.user?.id;
+
+  if (!userId) {
+    renderAuth("login");
+    return;
+  }
+
   try {
-    const { data, error } = await supabase
-      .from("school_memberships")
-      .select("id, school_id, role, schools(id, name, country)")
-      .eq("school_id", schoolId)
-      .eq("status", "active")
-      .single();
+    // FIX: filter by user_id so .single() never sees other members' rows
+    const { data, error } = await withTimeout(
+      supabase
+        .from("school_memberships")
+        .select("id, school_id, role, schools(id, name, country)")
+        .eq("school_id", schoolId)
+        .eq("user_id", userId)
+        .eq("status", "active")
+        .single()
+    );
 
     if (error) throw error;
 
@@ -606,24 +696,29 @@ async function handleOpenWorkspace(schoolId) {
       ?.addEventListener("click", () => renderDashboard(currentSession));
 
     document.querySelector("#academicManagement")
-  ?.addEventListener("click", async () => {
-    try {
-      await renderAcademicManagement(
-        app,
-        school.id,
-        () => handleOpenWorkspace(school.id)
-      );
-    } catch (error) {
-      console.error("Academic management error:", error);
-      showToast("Could not open academic management.", "error");
-    }
-  });
+      ?.addEventListener("click", async () => {
+        try {
+          await renderAcademicManagement(
+            app,
+            school.id,
+            () => handleOpenWorkspace(school.id)
+          );
+        } catch (error) {
+          console.error("Academic management error:", error);
+          showToast("Could not open academic management.", "error");
+        }
+      });
 
   } catch (error) {
     console.error("Open workspace error:", error);
     showToast(error.message || "Could not open this workspace.", "error");
   }
 }
+
+
+/* ==========================================
+   APP FLOW
+   ========================================== */
 
 async function renderApp(session) {
   currentSession = session;
@@ -637,28 +732,17 @@ async function renderApp(session) {
   renderLoading("Preparing your school workspace...");
 
   try {
-    await renderDashboard(session);
-
-    if (version !== renderingVersion) return;
+    await renderDashboard(session, version);
   } catch (error) {
     console.error("Application rendering error:", error);
 
-    app.innerHTML = `
-      <main class="dashboard-page">
-        <section class="error-card">
-          <h2>Something went wrong</h2>
-          <p class="text-muted">
-            ${escapeHTML(error.message || "Please refresh and try again.")}
-          </p>
-          <button id="returnToLogin" class="btn btn-primary" type="button">
-            Return to login
-          </button>
-        </section>
-      </main>
-    `;
-
-    document.querySelector("#returnToLogin")
-      ?.addEventListener("click", () => renderAuth("login"));
+    renderErrorScreen(
+      "Something went wrong",
+      error.message || "Please refresh and try again.",
+      "returnToLogin",
+      "Return to login",
+      () => renderAuth("login")
+    );
   }
 }
 
@@ -670,7 +754,26 @@ function setupAuthListener() {
   authSubscription = listenToAuthChanges(({ event, session }) => {
     if (event === "INITIAL_SESSION") return;
 
+    // FIX: password reset link
+    if (event === "PASSWORD_RECOVERY") {
+      isRecovering = true;
+      renderPasswordRecovery();
+      return;
+    }
+
     if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+      // FIX: don't interrupt the password-reset screen
+      if (isRecovering) return;
+
+      // FIX: Supabase re-fires SIGNED_IN on tab refocus; ignore if same user
+      if (
+        currentSession?.user?.id &&
+        currentSession.user.id === session?.user?.id
+      ) {
+        currentSession = session; // keep the fresh token
+        return;
+      }
+
       renderApp(session);
       return;
     }
@@ -698,13 +801,16 @@ async function initApp() {
       return;
     }
 
-    const { data, error } = await supabase.auth.getSession();
+    // FIX: timeout added
+    const { data, error } = await withTimeout(supabase.auth.getSession());
 
     if (error) throw error;
 
     setupAuthListener();
 
-    if (data.session) {
+    if (isRecovering && data.session) {
+      renderPasswordRecovery();
+    } else if (data.session) {
       await renderApp(data.session);
     } else {
       renderAuth("login");
@@ -713,24 +819,15 @@ async function initApp() {
   } catch (error) {
     console.error("Application startup failed:", error);
 
-    app.innerHTML = `
-      <main class="dashboard-page">
-        <section class="error-card">
-          <h2>Application startup failed</h2>
-          <p class="text-muted">
-            ${escapeHTML(error.message || "Please check the application configuration.")}
-          </p>
-          <button id="reloadApplication" class="btn btn-primary" type="button">
-            Reload application
-          </button>
-        </section>
-      </main>
-    `;
-
-    document.querySelector("#reloadApplication")
-      ?.addEventListener("click", () => window.location.reload());
+    // FIX: loader is hidden, and works even if `app` is null
+    renderErrorScreen(
+      "Application startup failed",
+      error.message || "Please check the application configuration.",
+      "reloadApplication",
+      "Reload application",
+      () => window.location.reload()
+    );
   }
 }
 
 initApp();
-
