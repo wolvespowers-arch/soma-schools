@@ -18,6 +18,7 @@ function ensureSupabase() {
     throw new Error("Supabase is not configured.");
   }
 }
+
 function validateDates(startDate, endDate) {
   if (!startDate || !endDate) {
     throw new Error("Both start and end dates are required.");
