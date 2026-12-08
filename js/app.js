@@ -106,31 +106,27 @@ function showToast(message, type = "info") {
   setTimeout(() => toast.remove(), 4000);
 }
 
-
 function renderLoading(message = "Preparing your school workspace...") {
-  if (!app) return;
+  const loading = document.getElementById("app-loading");
 
-  app.innerHTML = `
-    <main class="app-loading">
-      <div class="loading-brand">
-        <img
-          src="assets/logo.svg"
-          class="loading-logo"
-          alt="Soma Schools"
-        >
+  if (loading) {
+    loading.style.display = "flex";
 
-        <h1>Soma Schools</h1>
-        <p>Smarter Assessments. Better Learning.</p>
-      </div>
+    const messageElement = loading.querySelector(".loading-message");
 
-      <div class="loading-spinner"></div>
+    if (messageElement) {
+      messageElement.textContent = message;
+    }
+  }
 
-      <p class="loading-text">
-        ${escapeHTML(message)}
-      </p>
-    </main>
-  `;
+  if (app) {
+    app.innerHTML = "";
+  }
 }
+
+
+
+      
 
 
 function loadAcademicStyles() {
@@ -152,18 +148,23 @@ function loadAcademicStyles() {
 function renderAuth(mode = "login") {
   currentMode = mode;
 
+  // Hide the initial loading screen
+  const loading = document.getElementById("app-loading");
+
+  if (loading) {
+    loading.style.display = "none";
+  }
+
   const isRegister = mode === "register";
 
   app.innerHTML = `
     <main class="auth-page">
-
       <section class="auth-panel">
 
         <div class="auth-brand">
           <img src="assets/logo.svg" alt="Soma Schools">
 
           <h1>Soma Schools</h1>
-
           <p>Smarter Assessments. Better Learning.</p>
         </div>
 
@@ -286,16 +287,17 @@ function renderAuth(mode = "login") {
   `;
 
   document.getElementById("switch-mode")
-    .addEventListener("click", () => {
+    ?.addEventListener("click", () => {
       renderAuth(isRegister ? "login" : "register");
     });
 
   document.getElementById("auth-form")
-    .addEventListener("submit", handleAuth);
+    ?.addEventListener("submit", handleAuth);
 
   document.getElementById("forgot-password")
     ?.addEventListener("click", handlePasswordReset);
 }
+
 
 async function handleAuth(event) {
   event.preventDefault();
