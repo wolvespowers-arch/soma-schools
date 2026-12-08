@@ -351,4 +351,24 @@ export async function updateTeachingAssignmentStatus(
 
   return data;
   }
-        
+
+export async function addTeacherMembership(schoolId, userId) {
+  checkConnection();
+
+  if (!schoolId || !userId) {
+    throw new Error("School ID and user ID are required.");
+  }
+
+  const { data, error } = await supabase.rpc(
+    "add_teacher_membership",
+    {
+      p_school_id: schoolId,
+      p_user_id: userId
+    }
+  );
+
+  if (error) throw error;
+
+  return data;
+    }
+
