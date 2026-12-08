@@ -173,3 +173,370 @@ REVOKE ALL ON FUNCTION public.transfer_teacher_responsibilities(
 GRANT EXECUTE ON FUNCTION public.transfer_teacher_responsibilities(
   UUID, UUID, UUID, TEXT
 ) TO authenticated;
+
+-- ============================================
+-- HEADTEACHER REPLACEMENT
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.replace_headteacher(
+  p_school_id UUID,
+  p_departing_user_id UUID,
+  p_replacement_user_id UUID,
+  p_reason TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor UUID;
+  v_handover_id UUID;
+BEGIN
+  v_actor := auth.uid();
+
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT private.is_school_admin(p_school_id) THEN
+    RAISE EXCEPTION 'Only an owner or school administrator can replace a headteacher';
+  END IF;
+
+  IF p_departing_user_id = p_replacement_user_id THEN
+    RAISE EXCEPTION 'A headteacher cannot replace themselves';
+  END IF;
+
+  -- Lock and verify the departing headteacher.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = 'head_teacher'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Active departing headteacher not found';
+  END IF;
+
+  -- Lock and verify the replacement.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'teacher'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Replacement must be an active teacher in this school';
+  END IF;
+
+  -- Promote replacement.
+  UPDATE public.school_memberships
+  SET role = 'head_teacher'
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'teacher'
+    AND status = 'active';
+
+  -- Suspend departing headteacher's access to this school.
+  UPDATE public.school_memberships
+  SET status = 'suspended'
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = 'head_teacher'
+    AND status = 'active';
+
+  -- Preserve the handover record.
+  INSERT INTO public.staff_handovers (
+    school_id,
+    departing_user_id,
+    replacement_user_id,
+    departing_role,
+    replacement_role,
+    handover_type,
+    reason,
+    status,
+    performed_by,
+    completed_at
+  )
+  VALUES (
+    p_school_id,
+    p_departing_user_id,
+    p_replacement_user_id,
+    'head_teacher',
+    'head_teacher',
+    'role_replacement',
+    p_reason,
+    'completed',
+    v_actor,
+    NOW()
+  )
+  RETURNING id INTO v_handover_id;
+
+  RETURN v_handover_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.replace_headteacher(
+  UUID, UUID, UUID, TEXT
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION public.replace_headteacher(
+  UUID, UUID, UUID, TEXT
+) FROM anon;
+
+GRANT EXECUTE ON FUNCTION public.replace_headteacher(
+  UUID, UUID, UUID, TEXT
+) TO authenticated;
+
+-- ============================================
+-- SCHOOL ADMINISTRATOR REPLACEMENT
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.replace_school_admin(
+  p_school_id UUID,
+  p_departing_user_id UUID,
+  p_replacement_user_id UUID,
+  p_reason TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor UUID;
+  v_handover_id UUID;
+BEGIN
+  v_actor := auth.uid();
+
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  -- Only the school owner may replace an administrator.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.school_memberships
+    WHERE school_id = p_school_id
+      AND user_id = v_actor
+      AND role = 'owner'
+      AND status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Only the school owner can replace an administrator';
+  END IF;
+
+  IF p_departing_user_id = p_replacement_user_id THEN
+    RAISE EXCEPTION 'An administrator cannot replace themselves';
+  END IF;
+
+  -- Verify departing administrator.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = 'school_admin'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Active departing administrator not found';
+  END IF;
+
+  -- Replacement must already be an active teacher.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'teacher'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Replacement must be an active teacher';
+  END IF;
+
+  -- Promote replacement.
+  UPDATE public.school_memberships
+  SET role = 'school_admin'
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'teacher'
+    AND status = 'active';
+
+  -- Suspend departing administrator.
+  UPDATE public.school_memberships
+  SET status = 'suspended'
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = 'school_admin'
+    AND status = 'active';
+
+  -- Record the administrator handover.
+  INSERT INTO public.staff_handovers (
+    school_id,
+    departing_user_id,
+    replacement_user_id,
+    departing_role,
+    replacement_role,
+    handover_type,
+    reason,
+    status,
+    performed_by,
+    completed_at
+  )
+  VALUES (
+    p_school_id,
+    p_departing_user_id,
+    p_replacement_user_id,
+    'school_admin',
+    'school_admin',
+    'role_replacement',
+    p_reason,
+    'completed',
+    v_actor,
+    NOW()
+  )
+  RETURNING id INTO v_handover_id;
+
+  RETURN v_handover_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.replace_school_admin(
+  UUID, UUID, UUID, TEXT
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION public.replace_school_admin(
+  UUID, UUID, UUID, TEXT
+) FROM anon;
+
+GRANT EXECUTE ON FUNCTION public.replace_school_admin(
+  UUID, UUID, UUID, TEXT
+) TO authenticated;
+
+-- ============================================
+-- SCHOOL OWNERSHIP TRANSFER
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.transfer_school_ownership(
+  p_school_id UUID,
+  p_replacement_user_id UUID,
+  p_reason TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor UUID;
+  v_handover_id UUID;
+BEGIN
+  v_actor := auth.uid();
+
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF v_actor = p_replacement_user_id THEN
+    RAISE EXCEPTION 'You cannot transfer ownership to yourself';
+  END IF;
+
+  -- Lock the school to prevent simultaneous ownership transfers.
+  PERFORM 1
+  FROM public.schools
+  WHERE id = p_school_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'School not found';
+  END IF;
+
+  -- Only the current active owner can transfer ownership.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = v_actor
+    AND role = 'owner'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Only the active school owner can transfer ownership';
+  END IF;
+
+  -- Replacement must be an active school administrator.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'school_admin'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Replacement must be an active school administrator';
+  END IF;
+
+  -- Promote replacement.
+  UPDATE public.school_memberships
+  SET role = 'owner'
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'school_admin'
+    AND status = 'active';
+
+  -- Former owner retains administrator access.
+  UPDATE public.school_memberships
+  SET role = 'school_admin'
+  WHERE school_id = p_school_id
+    AND user_id = v_actor
+    AND role = 'owner'
+    AND status = 'active';
+
+  -- Record ownership transfer.
+  INSERT INTO public.staff_handovers (
+    school_id,
+    departing_user_id,
+    replacement_user_id,
+    departing_role,
+    replacement_role,
+    handover_type,
+    reason,
+    status,
+    performed_by,
+    completed_at
+  )
+  VALUES (
+    p_school_id,
+    v_actor,
+    p_replacement_user_id,
+    'owner',
+    'owner',
+    'ownership_transfer',
+    p_reason,
+    'completed',
+    v_actor,
+    NOW()
+  )
+  RETURNING id INTO v_handover_id;
+
+  RETURN v_handover_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.transfer_school_ownership(
+  UUID, UUID, TEXT
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION public.transfer_school_ownership(
+  UUID, UUID, TEXT
+) FROM anon;
+
+GRANT EXECUTE ON FUNCTION public.transfer_school_ownership(
+  UUID, UUID, TEXT
+) TO authenticated;
