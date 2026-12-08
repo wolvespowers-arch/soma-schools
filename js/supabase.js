@@ -22,7 +22,7 @@ const supabaseKey =
 
 const isPlaceholder =
   !supabaseKey ||
-  supabaseKey === "YOUR_SUPABASE_PUBLISHABLE_KEY";
+  supabaseKey === "sb_publishable_W827UkgAEIg_lbVso_eLXg_UKnP_m4e";
 
 export const isSupabaseReady =
   Boolean(supabaseUrl && supabaseKey && !isPlaceholder);
