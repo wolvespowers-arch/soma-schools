@@ -670,3 +670,10 @@ async function initApp() {
     );
   }
 }
+console.log("SOMA APP: JavaScript loaded successfully");
+
+initApp().catch(error => {
+  console.error("SOMA APP STARTUP ERROR:", error);
+  document.getElementById("app").innerHTML =
+    "<h2>Application startup failed</h2><p>Check the browser console.</p>";
+});
