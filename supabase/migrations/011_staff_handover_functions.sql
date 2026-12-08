@@ -1,13 +1,17 @@
 
--- ============================================
+- ============================================
 -- SOMA SCHOOLS
 -- MIGRATION 011: TEACHER HANDOVER
 -- ============================================
 
-CREATE OR REPLACE FUNCTION public.transfer_teacher_responsibilities(
+-- ============================================
+-- HEADTEACHER REPLACEMENT — IMPROVED VERSION
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.replace_headteacher(
   p_school_id UUID,
-  p_departing_teacher_id UUID,
-  p_replacement_teacher_id UUID,
+  p_departing_user_id UUID,
+  p_replacement_user_id UUID,
   p_reason TEXT DEFAULT NULL
 )
 RETURNS UUID
@@ -17,8 +21,9 @@ SET search_path = ''
 AS $$
 DECLARE
   v_actor UUID;
-  v_departing_user UUID;
-  v_replacement_user UUID;
+  v_departing_teacher_id UUID;
+  v_replacement_teacher_id UUID;
+  v_active_assignments INTEGER;
   v_handover_id UUID;
 BEGIN
   v_actor := auth.uid();
@@ -28,110 +33,138 @@ BEGIN
   END IF;
 
   IF NOT private.is_school_admin(p_school_id) THEN
-    RAISE EXCEPTION 'School administrator permission required';
+    RAISE EXCEPTION 'Only an owner or school administrator can replace a headteacher';
   END IF;
 
-  IF p_departing_teacher_id = p_replacement_teacher_id THEN
-    RAISE EXCEPTION 'A teacher cannot replace themselves';
+  IF p_departing_user_id = p_replacement_user_id THEN
+    RAISE EXCEPTION 'A headteacher cannot replace themselves';
   END IF;
 
-  SELECT user_id
-  INTO v_departing_user
-  FROM public.teachers
-  WHERE id = p_departing_teacher_id
-    AND school_id = p_school_id
-    AND status = 'active'
-  FOR UPDATE;
-
-  IF NOT FOUND OR v_departing_user IS NULL THEN
-    RAISE EXCEPTION 'Active departing teacher with linked account not found';
-  END IF;
-
-  SELECT user_id
-  INTO v_replacement_user
-  FROM public.teachers
-  WHERE id = p_replacement_teacher_id
-    AND school_id = p_school_id
-    AND status = 'active'
-  FOR UPDATE;
-
-  IF NOT FOUND OR v_replacement_user IS NULL THEN
-    RAISE EXCEPTION 'Active replacement teacher with linked account not found';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.school_memberships
-    WHERE school_id = p_school_id
-      AND user_id = v_departing_user
-      AND role = 'teacher'
-      AND status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Departing teacher membership is not active';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.school_memberships
-    WHERE school_id = p_school_id
-      AND user_id = v_replacement_user
-      AND role IN ('teacher', 'head_teacher')
-      AND status = 'active'
-  ) THEN
-    RAISE EXCEPTION 'Replacement must have an active teacher or headteacher membership';
-  END IF;
-
-  -- Copy only CURRENT active assignments.
-  INSERT INTO public.teaching_assignments (
-    school_id,
-    teacher_id,
-    class_subject_id,
-    stream_id,
-    status,
-    academic_year_id
-  )
-  SELECT
-    old.school_id,
-    p_replacement_teacher_id,
-    old.class_subject_id,
-    old.stream_id,
-    'active',
-    old.academic_year_id
-  FROM public.teaching_assignments old
-  WHERE old.school_id = p_school_id
-    AND old.teacher_id = p_departing_teacher_id
-    AND old.status = 'active'
-    AND NOT EXISTS (
-      SELECT 1
-      FROM public.teaching_assignments existing
-      WHERE existing.school_id = old.school_id
-        AND existing.teacher_id = p_replacement_teacher_id
-        AND existing.class_subject_id = old.class_subject_id
-        AND existing.academic_year_id = old.academic_year_id
-        AND existing.status = 'active'
-        AND existing.stream_id IS NOT DISTINCT FROM old.stream_id
-    );
-
-  -- Preserve the departing teacher's assignment history.
-  UPDATE public.teaching_assignments
-  SET status = 'inactive'
+  -- Lock and verify departing headteacher.
+  PERFORM 1
+  FROM public.school_memberships
   WHERE school_id = p_school_id
-    AND teacher_id = p_departing_teacher_id
-    AND status = 'active';
+    AND user_id = p_departing_user_id
+    AND role = 'head_teacher'
+    AND status = 'active'
+  FOR UPDATE;
 
-  UPDATE public.teachers
-  SET status = 'left'
-  WHERE id = p_departing_teacher_id
-    AND school_id = p_school_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Active departing headteacher not found';
+  END IF;
 
-  -- Remove access to this school only.
+  -- Lock and verify replacement teacher.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_replacement_user_id
+    AND role = 'teacher'
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Replacement must be an active teacher in this school';
+  END IF;
+
+  -- Find departing headteacher's linked staff record.
+  SELECT id
+  INTO v_departing_teacher_id
+  FROM public.teachers
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF v_departing_teacher_id IS NOT NULL THEN
+
+    SELECT COUNT(*)
+    INTO v_active_assignments
+    FROM public.teaching_assignments
+    WHERE school_id = p_school_id
+      AND teacher_id = v_departing_teacher_id
+      AND status = 'active';
+
+    -- Find replacement's linked staff record.
+    SELECT id
+    INTO v_replacement_teacher_id
+    FROM public.teachers
+    WHERE school_id = p_school_id
+      AND user_id = p_replacement_user_id
+      AND status = 'active'
+    FOR UPDATE;
+
+    IF v_active_assignments > 0
+       AND v_replacement_teacher_id IS NULL THEN
+      RAISE EXCEPTION
+        'Replacement needs an active teacher staff record before assignments can be transferred';
+    END IF;
+
+    IF v_replacement_teacher_id IS NOT NULL THEN
+
+      -- Copy active assignments without duplicating existing ones.
+      INSERT INTO public.teaching_assignments (
+        school_id,
+        teacher_id,
+        class_subject_id,
+        stream_id,
+        status,
+        academic_year_id
+      )
+      SELECT
+        old.school_id,
+        v_replacement_teacher_id,
+        old.class_subject_id,
+        old.stream_id,
+        'active',
+        old.academic_year_id
+      FROM public.teaching_assignments old
+      WHERE old.school_id = p_school_id
+        AND old.teacher_id = v_departing_teacher_id
+        AND old.status = 'active'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.teaching_assignments existing
+          WHERE existing.school_id = old.school_id
+            AND existing.teacher_id = v_replacement_teacher_id
+            AND existing.class_subject_id = old.class_subject_id
+            AND existing.academic_year_id = old.academic_year_id
+            AND existing.status = 'active'
+            AND existing.stream_id IS NOT DISTINCT FROM old.stream_id
+        );
+
+    END IF;
+
+    -- Preserve old assignment records as inactive.
+    UPDATE public.teaching_assignments
+    SET status = 'inactive'
+    WHERE school_id = p_school_id
+      AND teacher_id = v_departing_teacher_id
+      AND status = 'active';
+
+    UPDATE public.teachers
+    SET status = 'left'
+    WHERE id = v_departing_teacher_id
+      AND school_id = p_school_id;
+
+  END IF;
+
+  -- Promote replacement.
   UPDATE public.school_memberships
-  SET status = 'suspended'
+  SET role = 'head_teacher'
   WHERE school_id = p_school_id
-    AND user_id = v_departing_user
+    AND user_id = p_replacement_user_id
     AND role = 'teacher'
     AND status = 'active';
 
+  -- Suspend departing headteacher's access to this school.
+  UPDATE public.school_memberships
+  SET status = 'suspended'
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = 'head_teacher'
+    AND status = 'active';
+
+  -- Record the completed handover.
   INSERT INTO public.staff_handovers (
     school_id,
     departing_user_id,
@@ -146,11 +179,11 @@ BEGIN
   )
   VALUES (
     p_school_id,
-    v_departing_user,
-    v_replacement_user,
-    'teacher',
-    'teacher',
-    'transfer_and_deactivate',
+    p_departing_user_id,
+    p_replacement_user_id,
+    'head_teacher',
+    'head_teacher',
+    'role_replacement',
     p_reason,
     'completed',
     v_actor,
@@ -162,17 +195,21 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.transfer_teacher_responsibilities(
+REVOKE ALL ON FUNCTION public.replace_headteacher(
   UUID, UUID, UUID, TEXT
 ) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION public.transfer_teacher_responsibilities(
+REVOKE ALL ON FUNCTION public.replace_headteacher(
   UUID, UUID, UUID, TEXT
 ) FROM anon;
 
-GRANT EXECUTE ON FUNCTION public.transfer_teacher_responsibilities(
+GRANT EXECUTE ON FUNCTION public.replace_headteacher(
   UUID, UUID, UUID, TEXT
 ) TO authenticated;
+
+
+    
+
 
 -- ============================================
 -- HEADTEACHER REPLACEMENT
