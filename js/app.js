@@ -795,7 +795,12 @@ async function initApp() {
     renderLoading();
     loadAcademicStyles();
 
-    if (!isSupabaseReady || !supabase) {
+    const ready =
+  typeof isSupabaseReady === "function"
+    ? isSupabaseReady()
+    : isSupabaseReady;
+
+if (!ready || !supabase) {
       renderAuth("login");
       showToast("Supabase configuration is missing.", "error");
       return;
