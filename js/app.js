@@ -15,12 +15,27 @@ import {
   updateSchoolWorkspace
 } from "./workspace.js";
 
+import {
+  renderAcademicManagement
+} from "./academic-ui.js";
+
 const app = document.getElementById("app");
 const toastContainer = document.getElementById("toast-container");
 
 let currentMode = "login";
 let currentSession = null;
 let renderingVersion = 0;
+
+function loadAcademicStyles() {
+  if (document.getElementById("academic-styles")) return;
+
+  const link = document.createElement("link");
+  link.id = "academic-styles";
+  link.rel = "stylesheet";
+  link.href = "css/academic.css";
+
+  document.head.appendChild(link);
+}
 
 function escapeHTML(value = "") {
   return String(value).replace(/[&<>"']/g, char => ({
@@ -313,6 +328,16 @@ function renderWorkspaceCards(workspaces) {
         ${
           canEdit
             ? `
+              <div class="academic-entry">
+                <button
+                  type="button"
+                  class="btn btn-primary open-academic-button"
+                  data-school-id="${escapeHTML(school.id)}"
+                >
+                  Academic Management
+                </button>
+              </div>
+
               <form
                 class="edit-school-form"
                 data-school-id="${escapeHTML(school.id)}"
@@ -448,6 +473,29 @@ function renderDashboard(user, workspaces = []) {
   document.querySelectorAll(".edit-school-form").forEach(form => {
     form.addEventListener("submit", handleSchoolUpdate);
   });
+
+  document.querySelectorAll(".open-academic-button").forEach(button => {
+    button.addEventListener("click", async () => {
+      const schoolId = button.dataset.schoolId;
+
+      button.disabled = true;
+      button.textContent = "Opening...";
+
+      try {
+        await renderAcademicManagement(
+          app,
+          schoolId,
+          () => renderApp(currentSession)
+        );
+      } catch (error) {
+        showToast(
+          error.message || "Could not open academic management."
+        );
+
+        await renderApp(currentSession);
+      }
+    });
+  });
 }
 
 async function handleSchoolCreation(event) {
@@ -578,6 +626,7 @@ async function renderApp(session) {
 
 async function initApp() {
   renderLoading();
+  loadAcademicStyles();
 
   if (!isSupabaseReady()) {
     renderAuth("login");
@@ -600,4 +649,4 @@ async function initApp() {
 }
 
 initApp();
-              
+    
