@@ -742,6 +742,14 @@ BEGIN
 END;
 $$;
 
+-- ============================================
+-- SECURE STAFF HANDOVER HISTORY INSERTION
+-- ============================================
+
+REVOKE INSERT, UPDATE, DELETE
+ON TABLE public.staff_handovers
+FROM anon, authenticated;
+
 DROP TRIGGER IF EXISTS
   protect_staff_handover_history
 ON public.staff_handovers;
