@@ -540,3 +540,152 @@ REVOKE ALL ON FUNCTION public.transfer_school_ownership(
 GRANT EXECUTE ON FUNCTION public.transfer_school_ownership(
   UUID, UUID, TEXT
 ) TO authenticated;
+
+-- ============================================
+-- STAFF DEPARTURE WITHOUT REPLACEMENT
+-- ============================================
+
+CREATE OR REPLACE FUNCTION public.deactivate_school_staff(
+  p_school_id UUID,
+  p_departing_user_id UUID,
+  p_departing_role TEXT,
+  p_reason TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_actor UUID;
+  v_teacher_id UUID;
+  v_handover_id UUID;
+BEGIN
+  v_actor := auth.uid();
+
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF p_departing_role NOT IN (
+    'teacher',
+    'head_teacher',
+    'school_admin'
+  ) THEN
+    RAISE EXCEPTION 'Invalid staff role for this operation';
+  END IF;
+
+  IF v_actor = p_departing_user_id THEN
+    RAISE EXCEPTION 'You cannot deactivate your own membership through this function';
+  END IF;
+
+  -- School owner or administrator must authorize the departure.
+  IF NOT private.is_school_admin(p_school_id) THEN
+    RAISE EXCEPTION 'School administrator permission required';
+  END IF;
+
+  -- Only the owner may deactivate a school administrator.
+  IF p_departing_role = 'school_admin'
+     AND NOT EXISTS (
+       SELECT 1
+       FROM public.school_memberships
+       WHERE school_id = p_school_id
+         AND user_id = v_actor
+         AND role = 'owner'
+         AND status = 'active'
+     )
+  THEN
+    RAISE EXCEPTION 'Only the school owner can deactivate a school administrator';
+  END IF;
+
+  -- Lock and verify the departing membership.
+  PERFORM 1
+  FROM public.school_memberships
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = p_departing_role
+    AND status = 'active'
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Active staff membership not found';
+  END IF;
+
+  -- Find a linked teacher record for teaching staff.
+  IF p_departing_role IN ('teacher', 'head_teacher') THEN
+
+    SELECT id
+    INTO v_teacher_id
+    FROM public.teachers
+    WHERE school_id = p_school_id
+      AND user_id = p_departing_user_id
+      AND status = 'active'
+    FOR UPDATE;
+
+    IF v_teacher_id IS NOT NULL THEN
+
+      -- Preserve assignments but deactivate them.
+      UPDATE public.teaching_assignments
+      SET status = 'inactive'
+      WHERE school_id = p_school_id
+        AND teacher_id = v_teacher_id
+        AND status = 'active';
+
+      UPDATE public.teachers
+      SET status = 'left'
+      WHERE id = v_teacher_id
+        AND school_id = p_school_id;
+
+    END IF;
+  END IF;
+
+  -- Suspend access to this school only.
+  UPDATE public.school_memberships
+  SET status = 'suspended'
+  WHERE school_id = p_school_id
+    AND user_id = p_departing_user_id
+    AND role = p_departing_role
+    AND status = 'active';
+
+  -- Record the departure.
+  INSERT INTO public.staff_handovers (
+    school_id,
+    departing_user_id,
+    replacement_user_id,
+    departing_role,
+    replacement_role,
+    handover_type,
+    reason,
+    status,
+    performed_by,
+    completed_at
+  )
+  VALUES (
+    p_school_id,
+    p_departing_user_id,
+    NULL,
+    p_departing_role,
+    NULL,
+    'deactivate_only',
+    p_reason,
+    'completed',
+    v_actor,
+    NOW()
+  )
+  RETURNING id INTO v_handover_id;
+
+  RETURN v_handover_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.deactivate_school_staff(
+  UUID, UUID, TEXT, TEXT
+) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION public.deactivate_school_staff(
+  UUID, UUID, TEXT, TEXT
+) FROM anon;
+
+GRANT EXECUTE ON FUNCTION public.deactivate_school_staff(
+  UUID, UUID, TEXT, TEXT
+) TO authenticated;
