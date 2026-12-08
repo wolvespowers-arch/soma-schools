@@ -608,14 +608,18 @@ async function handleOpenWorkspace(schoolId) {
       ?.addEventListener("click", () => renderDashboard(currentSession));
 
     document.querySelector("#academicManagement")
-      ?.addEventListener("click", async () => {
-        try {
-          await renderAcademicManagement(school.id);
-        } catch (error) {
-          console.error("Academic management error:", error);
-          showToast("Could not open academic management.", "error");
-        }
-      });
+  ?.addEventListener("click", async () => {
+    try {
+      await renderAcademicManagement(
+        app,
+        school.id,
+        () => handleOpenWorkspace(school.id)
+      );
+    } catch (error) {
+      console.error("Academic management error:", error);
+      showToast("Could not open academic management.", "error");
+    }
+  });
 
   } catch (error) {
     console.error("Open workspace error:", error);
