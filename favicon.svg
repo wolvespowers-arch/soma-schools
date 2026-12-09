@@ -1,0 +1,59 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 512 512"
+     fill="none">
+
+  <defs>
+    <linearGradient id="page" x1="80" y1="65" x2="430" y2="450"
+                    gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1E3A8A"/>
+      <stop offset="1" stop-color="#172554"/>
+    </linearGradient>
+
+    <linearGradient id="book" x1="100" y1="140" x2="410" y2="390"
+                    gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DBEAFE"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="116" fill="url(#page)"/>
+
+  <!-- Book pages -->
+  <path d="M96 151
+           C153 127 211 140 256 174
+           V371
+           C208 337 153 330 96 352
+           Z"
+        fill="url(#book)"/>
+
+  <path d="M416 151
+           C359 127 301 140 256 174
+           V371
+           C304 337 359 330 416 352
+           Z"
+        fill="url(#book)"/>
+
+  <!-- Central book fold -->
+  <path d="M256 174V371"
+        stroke="#172554"
+        stroke-width="11"
+        stroke-linecap="round"/>
+
+  <!-- Learning checkmark -->
+  <path d="M164 251L222 306L350 198"
+        stroke="#2563EB"
+        stroke-width="27"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+
+  <!-- Lower page detail -->
+  <path d="M125 386
+           C174 371 219 383 256 407
+           C293 383 338 371 387 386"
+        stroke="#60A5FA"
+        stroke-width="12"
+        stroke-linecap="round"/>
+
+</svg>

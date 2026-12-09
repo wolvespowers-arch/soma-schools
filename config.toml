@@ -1,0 +1,17 @@
+[functions.parent-invite]
+verify_jwt = true
+
+[functions.soma-ai]
+verify_jwt = true
+
+[functions.teacher-invite]
+verify_jwt = true
+
+[functions.marksheet-ocr]
+verify_jwt = true
+
+[functions.payment-checkout]
+verify_jwt = true
+
+[functions.payment-webhook]
+verify_jwt = false

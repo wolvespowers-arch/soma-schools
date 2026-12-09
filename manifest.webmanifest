@@ -1,0 +1,14 @@
+{
+  "name": "Soma Schools",
+  "short_name": "Soma Schools",
+  "description": "School management and academic assessment platform.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f9fc",
+  "theme_color": "#172554",
+  "icons": [
+    {"src":"/assets/favicon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"},
+    {"src":"/assets/logo.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}
+  ]
+}
